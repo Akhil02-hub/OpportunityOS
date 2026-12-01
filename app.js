@@ -25,8 +25,16 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const fmtDate = (d) => d ? new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
-const fmtDateTime = (d) => d ? new Date(d).toLocaleString() : '—';
+const fmtDate = (d) => {
+  if (!d) return '—';
+  const dt = new Date(d);
+  return isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+};
+const fmtDateTime = (d) => {
+  if (!d) return '—';
+  const dt = new Date(d);
+  return isNaN(dt.getTime()) ? '—' : dt.toLocaleString();
+};
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const uid = () => crypto.randomUUID();
 
@@ -59,8 +67,11 @@ function openModal({ title, body, footer = '', onMount }) {
   $('#modal-backdrop').addEventListener('click', (e) => {
     if (e.target.id === 'modal-backdrop') close();
   });
-  if (onMount) onMount({ close });
-  return { close };
+  const onKey = (e) => { if (e.key === 'Escape') { document.removeEventListener('keydown', onKey); close(); } };
+  document.addEventListener('keydown', onKey);
+  const wrappedClose = () => { document.removeEventListener('keydown', onKey); close(); };
+  if (onMount) onMount({ close: wrappedClose });
+  return { close: wrappedClose };
 }
 
 function readForm(container) {
@@ -73,6 +84,13 @@ function readForm(container) {
 
 function arrayFromComma(str) {
   return (str || '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+async function invalidateMatches() {
+  if (!state.user) return;
+  await sb.from('opportunity_matches').delete().eq('user_id', state.user.id);
+  state.cache.discoverMatching = false;
+  state.cache.discoverAttempted = new Set();
 }
 
 // ---------- Auth ----------
@@ -95,6 +113,8 @@ async function initAuth() {
 
 function showAuth() {
   state.user = null;
+  state.profile = null;
+  state.cache = {};
   $('#auth-screen').classList.remove('hidden');
   $('#app-shell').classList.add('hidden');
 }
@@ -201,7 +221,7 @@ const PAGES = {
 };
 
 const PAGE_TITLES = {
-  overview: 'Overview', discover: 'Discover', recommended: 'Recommended',
+  overview: 'Overview', discover: 'Explore', recommended: 'Recommended',
   approvals: 'Approval Queue', applications: 'My Applications',
   'resume-studio': 'Resume Studio', 'document-studio': 'Document Studio',
   profile: 'Master Profile', projects: 'My Projects', documents: 'Documents',
@@ -362,19 +382,56 @@ function profileCompletenessHTML() {
 async function renderDiscover() {
   const query = state.cache.discoverQuery || '';
   const category = state.cache.discoverCategory || '';
-  const { data: opps, error } = await sb.from('opportunities')
-    .select('id,title,organization,category,country,location,remote,deadline,availability_status,application_url,source_url')
-    .order('created_at', { ascending: false })
-    .limit(200);
+  if (!state.cache.discoverAttempted) state.cache.discoverAttempted = new Set();
+  const [{ data: opps, error }, { data: matches }, { data: apps }] = await Promise.all([
+    sb.from('opportunities')
+      .select('id,title,organization,category,country,location,remote,deadline,availability_status,application_url,source_url')
+      .order('created_at', { ascending: false })
+      .limit(200),
+    sb.from('opportunity_matches').select('opportunity_id,score,eligibility_status').eq('user_id', state.user.id),
+    sb.from('applications').select('id,opportunity_id,status').eq('user_id', state.user.id),
+  ]);
   if (error) throw error;
-  const list = (opps || []).filter((o) => {
+
+  const matchMap = new Map((matches || []).map((m) => [m.opportunity_id, m]));
+  const appMap = new Map((apps || []).map((a) => [a.opportunity_id, a]));
+  const allOpps = opps || [];
+  const pending = allOpps.filter((o) => !matchMap.has(o.id) && o.availability_status === 'open' && !state.cache.discoverAttempted.has(o.id)).slice(0, 20);
+
+  if (pending.length && !state.cache.discoverMatching) {
+    state.cache.discoverMatching = true;
+    (async () => {
+      for (const o of pending) {
+        state.cache.discoverAttempted.add(o.id);
+        try {
+          const { data, error: e } = await sb.functions.invoke('eligibility-engine', { body: { opportunity_id: o.id } });
+          if (!e && data && !data.error) matchMap.set(o.id, { opportunity_id: o.id, score: data.score, eligibility_status: data.eligibility_status });
+        } catch (_) { }
+      }
+      state.cache.discoverMatching = false;
+      if (state.currentPage === 'discover') navigate('discover');
+    })();
+  }
+
+  const list = allOpps.filter((o) => {
     if (category && o.category !== category) return false;
     if (!query) return true;
     const q = query.toLowerCase();
     return (o.title || '').toLowerCase().includes(q) || (o.organization || '').toLowerCase().includes(q);
   });
 
-  const rows = list.map((o) => `
+  const rows = list.map((o) => {
+    const m = matchMap.get(o.id);
+    const a = appMap.get(o.id);
+    const score = m ? m.score : '—';
+    const elig = m ? m.eligibility_status : 'pending';
+    const eligPill = { eligible: 'ok', possibly_eligible: 'warn', not_eligible: 'err' }[elig] || '';
+    const appStatus = a ? a.status : '';
+    const appPill = { submitted: 'ok', interview: 'ok', offer: 'ok', rejected: 'err', awaiting_approval: 'warn', approved: 'accent', drafting: 'warn' }[appStatus] || '';
+    const action = a
+      ? `<span class="pill ${appPill}">${esc(appStatus)}</span> <button class="btn btn-secondary btn-sm" data-view-app="${a.id}">View</button>`
+      : `<button class="btn btn-primary btn-sm" data-apply="${o.id}">Apply</button>`;
+    return `
     <tr>
       <td>
         <div style="font-weight:600">${esc(o.title)}</div>
@@ -383,17 +440,18 @@ async function renderDiscover() {
       <td>${esc(o.category || '—')}</td>
       <td>${esc(o.country || '—')}${o.remote ? ' <span class="tag">Remote</span>' : ''}</td>
       <td>${fmtDate(o.deadline)}</td>
-      <td><span class="pill ${o.availability_status === 'open' ? 'ok' : ''}">${esc(o.availability_status || '—')}</span></td>
+      <td>${m ? `<span class="pill ${eligPill}">${esc(elig)}</span> <span class="score-badge">${score}</span>` : `<span class="pill">analysing…</span>`}</td>
       <td class="actions">
-        <button class="btn btn-secondary btn-sm" data-match="${o.id}">Analyse</button>
+        ${action}
         <a class="btn btn-ghost btn-sm" href="${esc(o.application_url || o.source_url || '#')}" target="_blank" rel="noopener">Open</a>
       </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 
   return `
     <div class="stack" style="gap:16px">
       <div class="section-title">
-        <h2>Discover opportunities</h2>
+        <h2>Explore opportunities</h2>
         <div style="display:flex;gap:8px">
           <button class="btn btn-secondary" id="add-opp-btn">Add opportunity</button>
           <button class="btn btn-primary" id="sync-sources-btn">Sync sources</button>
@@ -412,7 +470,7 @@ async function renderDiscover() {
       </div>
       <div class="card">
         ${list.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>Opportunity</th><th>Category</th><th>Location</th><th>Deadline</th><th>Status</th><th></th></tr></thead>
+          <thead><tr><th>Opportunity</th><th>Category</th><th>Location</th><th>Deadline</th><th>Match</th><th></th></tr></thead>
           <tbody>${rows}</tbody>
         </table></div>` : `<div class="empty">
           <h3>No opportunities yet</h3>
@@ -427,6 +485,7 @@ function bindDiscover() {
   const q = $('#discover-q');
   const cat = $('#discover-cat');
   const apply = () => {
+    if (!q || !cat) return;
     state.cache.discoverQuery = q.value;
     state.cache.discoverCategory = cat.value;
     navigate('discover');
@@ -448,7 +507,33 @@ function bindDiscover() {
     } catch (err) { toast(err.message || 'Sync failed', 'err'); }
     finally { btn.disabled = false; btn.textContent = 'Sync sources'; }
   });
-  $$('[data-match]').forEach((b) => b.addEventListener('click', () => runMatch(b.dataset.match, b)));
+  $$('[data-apply]').forEach((b) => b.addEventListener('click', async () => {
+    const oppId = b.dataset.apply;
+    let appId = null;
+    b.disabled = true; b.innerHTML = '<span class="spinner"></span> Preparing…';
+    try {
+      const { data: prep, error: prepErr } = await sb.functions.invoke('application-preparation', { body: { opportunity_id: oppId, mode: 'draft_only' } });
+      if (prepErr) throw prepErr;
+      if (prep?.error) throw new Error(prep.error);
+      appId = prep.application.id;
+      const { data: r, error: rErr } = await sb.functions.invoke('document-generator', { body: { opportunity_id: oppId, application_id: appId, type: 'resume' } });
+      if (rErr || r?.error) throw new Error((rErr?.message || r?.error) || 'Resume generation failed');
+      const { data: c, error: cErr } = await sb.functions.invoke('document-generator', { body: { opportunity_id: oppId, application_id: appId, type: 'cover_letter' } });
+      if (cErr || c?.error) throw new Error((cErr?.message || c?.error) || 'Cover letter generation failed');
+      await sb.from('applications').update({ status: 'awaiting_approval' }).eq('id', appId).eq('user_id', state.user.id);
+      await sb.from('application_events').insert({ user_id: state.user.id, application_id: appId, type: 'documents_generated' });
+      toast('Application prepared — review in Approval Queue', 'ok');
+      navigate('approvals');
+    } catch (err) {
+      if (appId) {
+        await sb.from('applications').update({ status: 'submission_failed' }).eq('id', appId).eq('user_id', state.user.id);
+        await sb.from('application_events').insert({ user_id: state.user.id, application_id: appId, type: 'partial_failure', payload: { error: err.message } }).catch(() => { });
+      }
+      toast(err.message || 'Preparation failed', 'err');
+      b.disabled = false; b.textContent = 'Apply';
+    }
+  }));
+  $$('[data-view-app]').forEach((b) => b.addEventListener('click', () => openApplicationReview(b.dataset.viewApp)));
 }
 
 async function openOpportunityModal() {
@@ -673,12 +758,16 @@ function bindApprovals() {
     b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
     try {
       const app = (await sb.from('applications').select('opportunity_id').eq('id', id).single()).data;
-      const { data, error } = await sb.functions.invoke('document-generator', {
-        body: { opportunity_id: app.opportunity_id, application_id: id, type: 'resume' },
-      });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      toast('Resume generated', 'ok');
+      if (!app?.opportunity_id) throw new Error('Application missing opportunity');
+      for (const type of ['resume', 'cover_letter']) {
+        const { data, error } = await sb.functions.invoke('document-generator', {
+          body: { opportunity_id: app.opportunity_id, application_id: id, type },
+        });
+        if (error) throw error;
+        if (data?.error) throw new Error(data.error);
+      }
+      await sb.from('application_events').insert({ user_id: state.user.id, application_id: id, type: 'documents_generated' });
+      toast('Documents generated', 'ok');
       navigate('approvals');
     } catch (err) {
       toast(err.message || 'Generation failed. Configure AI provider.', 'err');
@@ -689,60 +778,77 @@ function bindApprovals() {
 }
 
 async function openApplicationReview(id) {
-  const { data: app } = await sb.from('applications').select('*, opportunities(*), generated_documents(*)').eq('id', id).single();
-  const { data: answers } = await sb.from('application_answers').select('*').eq('application_id', id);
-  const o = app.opportunities || {};
-  openModal({
-    title: 'Review application',
-    body: `
-      <div class="stack">
-        <div class="card" style="box-shadow:none">
-          <div class="list-item-title">${esc(o.title || '')}</div>
-          <div class="list-item-sub">${esc(o.organization || '')} · Deadline ${fmtDate(o.deadline)}</div>
-        </div>
-        <div>
-          <h3 style="margin-bottom:8px">Documents</h3>
-          ${(app.generated_documents || []).length ? (app.generated_documents || []).map((d) => `
-            <div class="list-item">
-              <div class="list-item-header"><div><div class="list-item-title">${esc(d.type)}</div><div class="list-item-sub">v${d.version || 1}</div></div></div>
-              <textarea data-doc-edit="${d.id}" style="min-height:160px;font-family:ui-monospace,monospace;font-size:12.5px">${esc(d.content || '')}</textarea>
-              <button class="btn btn-secondary btn-sm" data-save-doc="${d.id}">Save</button>
-            </div>`).join('') : `<p class="muted">No documents. Click "Generate documents" first.</p>`}
-        </div>
-        <div>
-          <h3 style="margin-bottom:8px">Answers</h3>
-          ${(answers || []).length ? answers.map((a) => `
-            <div class="list-item">
-              <div class="list-item-title">${esc(a.question)}</div>
-              <p>${esc(a.answer || '')}</p>
-            </div>`).join('') : `<p class="muted">No answers generated yet.</p>`}
-        </div>
-      </div>`,
-    footer: `<button class="btn btn-secondary" id="modal-cancel">Close</button>
-             <button class="btn btn-primary" id="mark-submitted">Mark submitted</button>`,
-    onMount: ({ close }) => {
-      $('#modal-cancel').onclick = close;
-      $$('[data-save-doc]').forEach((b) => b.addEventListener('click', async () => {
-        const docId = b.dataset.saveDoc;
-        const ta = $(`[data-doc-edit="${docId}"]`);
-        const { error } = await sb.from('generated_documents').update({ content: ta.value, updated_at: new Date().toISOString() }).eq('id', docId).eq('user_id', state.user.id);
-        if (error) return toast(error.message, 'err');
-        toast('Document saved', 'ok');
-      }));
-      $('#mark-submitted').onclick = async () => {
-        const ref = prompt('Submission confirmation reference (required):');
-        if (!ref) return toast('Reference required — not marked as submitted', 'err');
-        const { error } = await sb.from('applications').update({
-          status: 'submitted', submitted_at: new Date().toISOString(), confirmation_reference: ref,
-        }).eq('id', id).eq('user_id', state.user.id);
-        if (error) return toast(error.message, 'err');
-        await sb.from('application_events').insert({ user_id: state.user.id, application_id: id, type: 'submitted', payload: { reference: ref } });
-        toast('Application marked submitted', 'ok');
-        close();
-        navigate('applications');
-      };
-    },
-  });
+  try {
+    const { data: app, error: appErr } = await sb
+      .from('applications')
+      .select('*, opportunities(*), generated_documents(*)')
+      .eq('id', id)
+      .single();
+    if (appErr || !app) return toast('Application not found or not accessible', 'err');
+
+    const { data: answers } = await sb.from('application_answers').select('*').eq('application_id', id);
+    const o = app.opportunities || {};
+    const returnTo = state.currentPage;
+    const canSubmit = app.status === 'approved';
+
+    openModal({
+      title: 'Review application',
+      body: `
+        <div class="stack">
+          <div class="card" style="box-shadow:none">
+            <div class="list-item-title">${esc(o.title || '')}</div>
+            <div class="list-item-sub">${esc(o.organization || '')} · Deadline ${fmtDate(o.deadline)} · Status ${esc(app.status)}</div>
+          </div>
+          <div>
+            <h3 style="margin-bottom:8px">Documents</h3>
+            ${(app.generated_documents || []).length ? (app.generated_documents || []).map((d) => `
+              <div class="list-item">
+                <div class="list-item-header"><div><div class="list-item-title">${esc(d.type)}</div><div class="list-item-sub">v${d.version || 1}</div></div></div>
+                <textarea data-doc-edit="${d.id}" style="min-height:160px;font-family:ui-monospace,monospace;font-size:12.5px">${esc(d.content || '')}</textarea>
+                <button class="btn btn-secondary btn-sm" data-save-doc="${d.id}">Save</button>
+              </div>`).join('') : `<p class="muted">No documents. Click "Generate documents" first.</p>`}
+          </div>
+          <div>
+            <h3 style="margin-bottom:8px">Answers</h3>
+            ${(answers || []).length ? answers.map((a) => `
+              <div class="list-item">
+                <div class="list-item-title">${esc(a.question)}</div>
+                <p>${esc(a.answer || '')}</p>
+              </div>`).join('') : `<p class="muted">No answers generated yet.</p>`}
+          </div>
+        </div>`,
+      footer: `<button class="btn btn-secondary" id="modal-cancel">Close</button>
+               ${canSubmit
+          ? `<button class="btn btn-primary" id="mark-submitted">Mark submitted</button>`
+          : `<span class="pill warn">Approve first to enable submission</span>`}`,
+      onMount: ({ close }) => {
+        $('#modal-cancel').onclick = close;
+        $$('[data-save-doc]').forEach((btn) => btn.addEventListener('click', async () => {
+          const docId = btn.dataset.saveDoc;
+          const ta = $(`[data-doc-edit="${docId}"]`);
+          const { error } = await sb.from('generated_documents').update({ content: ta.value, updated_at: new Date().toISOString() }).eq('id', docId).eq('user_id', state.user.id);
+          if (error) return toast(error.message, 'err');
+          toast('Document saved', 'ok');
+        }));
+        const submitBtn = $('#mark-submitted');
+        if (submitBtn) submitBtn.onclick = async () => {
+          const ref = prompt('Submission confirmation reference (required):');
+          if (!ref) return toast('Reference required — not marked as submitted', 'err');
+          const { error } = await sb.from('applications').update({
+            status: 'submitted', submitted_at: new Date().toISOString(), confirmation_reference: ref,
+          }).eq('id', id).eq('user_id', state.user.id);
+          if (error) return toast(error.message, 'err');
+          await sb.from('application_events').insert({ user_id: state.user.id, application_id: id, type: 'submitted', payload: { reference: ref } });
+          toast('Application marked submitted', 'ok');
+          close();
+          navigate(returnTo);
+        };
+      },
+    });
+  } catch (e) {
+    console.error(e);
+    toast(e.message || 'Failed to open review', 'err');
+  }
 }
 
 // ---------- Applications (tracker) ----------
@@ -907,7 +1013,7 @@ async function loadProfileTab(name) {
   const render = {
     personal: renderPersonalTab,
     education: () => renderListTab('education', ['institution', 'degree', 'branch', 'cgpa', 'graduation_date'], educationFields),
-    skills: () => renderListTab('skills', ['category', 'name', 'proficiency', 'evidence'], skillFields),
+    skills: () => renderListTab('skills', ['name', 'category', 'proficiency', 'evidence'], skillFields),
     experience: () => renderListTab('experience', ['company', 'position', 'type', 'start_date', 'end_date', 'current'], experienceFields),
     achievements: () => renderListTab('achievements', ['title', 'type', 'issuer', 'date', 'description', 'url'], achievementFields),
     certifications: () => renderListTab('certifications', ['name', 'provider', 'completion_date', 'certificate_url', 'credential_id'], certFields),
@@ -948,14 +1054,15 @@ function bindListTab(name) {
     $('#save-personal')?.addEventListener('click', async () => {
       const raw = readForm($('#profile-tab-body'));
       const payload = { ...raw, user_id: state.user.id, updated_at: new Date().toISOString() };
-      const op = state.profile
-        ? sb.from('profiles').update(payload).eq('user_id', state.user.id)
-        : sb.from('profiles').insert(payload);
-      const { error } = await op;
+      const { error } = await sb.from('profiles').upsert(payload, { onConflict: 'user_id' });
       if (error) return toast(error.message, 'err');
-      await loadProfile();
-      toast('Profile saved', 'ok');
-      $('#user-name').textContent = state.profile?.full_name || state.user.email;
+      try {
+        await loadProfile();
+      } finally {
+        await invalidateMatches();
+        toast('Profile saved — re-analysing opportunities', 'ok');
+        $('#user-name').textContent = state.profile?.full_name || state.user.email;
+      }
     });
     return;
   }
@@ -973,12 +1080,9 @@ function bindListTab(name) {
         internship_duration: raw.internship_duration,
         notes: raw.notes,
       };
-      const existing = (await sb.from('preferences').select('id').eq('user_id', state.user.id).maybeSingle()).data;
-      const op = existing
-        ? sb.from('preferences').update(payload).eq('user_id', state.user.id)
-        : sb.from('preferences').insert(payload);
-      const { error } = await op;
+      const { error } = await sb.from('preferences').upsert(payload, { onConflict: 'user_id' });
       if (error) return toast(error.message, 'err');
+      await invalidateMatches();
       toast('Preferences saved', 'ok');
     });
     return;
@@ -990,6 +1094,7 @@ function bindListTab(name) {
     if (!confirm('Delete this item?')) return;
     const { error } = await sb.from(name).delete().eq('id', b.dataset.del).eq('user_id', state.user.id);
     if (error) return toast(error.message, 'err');
+    await invalidateMatches();
     toast('Deleted', 'ok');
     loadProfileTab(name);
   }));
@@ -1041,33 +1146,49 @@ const certFields = [
   ['name', 'text'], ['provider', 'text'], ['completion_date', 'date'], ['certificate_url', 'url'], ['credential_id', 'text'],
 ];
 
-function fieldHTML([name, type, opts]) {
-  const label = name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  if (type === 'textarea') return `<div class="field"><label>${label}</label><textarea data-name="${name}"></textarea></div>`;
-  if (type === 'select') return `<div class="field"><label>${label}</label><select data-name="${name}">${opts.map((o) => `<option>${o}</option>`).join('')}</select></div>`;
-  return `<div class="field"><label>${label}</label><input type="${type}" data-name="${name}" /></div>`;
-}
+const TABLE_LABELS = {
+  education: 'education entry',
+  skills: 'skill',
+  experience: 'experience entry',
+  achievements: 'achievement',
+  certifications: 'certification',
+};
 
 async function openItemModal(table, editId) {
-  const fieldsDef = { education: educationFields, skills: skillFields, experience: experienceFields, achievements: achievementFields, certifications: certFields }[table];
+  const fieldsDef = {
+    education: educationFields,
+    skills: skillFields,
+    experience: experienceFields,
+    achievements: achievementFields,
+    certifications: certFields,
+  }[table];
+
   let existing = {};
   if (editId) {
-    const { data } = await sb.from(table).select('*').eq('id', editId).single();
+    const { data, error } = await sb.from(table).select('*').eq('id', editId).single();
+    if (error) return toast(error.message, 'err');
     existing = data || {};
   }
+
+  const label = TABLE_LABELS[table] || table;
+
+  const fieldsHTML = fieldsDef.map(([name, type, opts]) => {
+    const fieldLabel = name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    const val = existing[name] ?? '';
+
+    if (type === 'textarea') {
+      return `<div class="field"><label>${fieldLabel}</label><textarea data-name="${name}">${esc(val)}</textarea></div>`;
+    }
+    if (type === 'select') {
+      return `<div class="field"><label>${fieldLabel}</label><select data-name="${name}">${opts.map((o) => `<option value="${esc(o)}" ${String(val) === String(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')
+        }</select></div>`;
+    }
+    return `<div class="field"><label>${fieldLabel}</label><input type="${type}" data-name="${name}" value="${esc(val)}" /></div>`;
+  }).join('');
+
   openModal({
-    title: `${editId ? 'Edit' : 'Add'} ${table.slice(0, -1)}`,
-    body: `<div class="stack">${fieldsDef.map((f) => {
-      const base = fieldHTML(f);
-      // pre-fill
-      return base.replace(/(data-name="[^"]+")/, (m) => {
-        const name = m.match(/"([^"]+)"/)[1];
-        const val = existing[name] ?? '';
-        if (base.includes('<textarea')) return `${m}>${esc(val)}</textarea>`.replace(/<\/textarea>\s*<\/div>/, '</textarea></div>');
-        if (base.includes('<select')) return m;
-        return `${m} value="${esc(val)}"`;
-      });
-    }).join('')}</div>`,
+    title: `${editId ? 'Edit' : 'Add'} ${label}`,
+    body: `<div class="stack">${fieldsHTML}</div>`,
     footer: `<button class="btn btn-secondary" id="modal-cancel">Cancel</button>
              <button class="btn btn-primary" id="save-item">Save</button>`,
     onMount: ({ close }) => {
@@ -1076,14 +1197,12 @@ async function openItemModal(table, editId) {
         const raw = readForm($('#modal-root .modal-body'));
         const payload = { ...raw, user_id: state.user.id };
         Object.keys(payload).forEach((k) => { if (payload[k] === '') payload[k] = null; });
-        if (table === 'skills' && payload.proficiency) {
-          // fine
-        }
         const op = editId
           ? sb.from(table).update(payload).eq('id', editId).eq('user_id', state.user.id)
           : sb.from(table).insert(payload);
         const { error } = await op;
         if (error) return toast(error.message, 'err');
+        await invalidateMatches();
         toast('Saved', 'ok');
         close();
         loadProfileTab(table);
@@ -1150,6 +1269,7 @@ function bindProjects() {
     if (!confirm('Delete this project?')) return;
     const { error } = await sb.from('projects').delete().eq('id', b.dataset.delProject).eq('user_id', state.user.id);
     if (error) return toast(error.message, 'err');
+    await invalidateMatches();
     toast('Deleted', 'ok');
     navigate('projects');
   }));
@@ -1208,6 +1328,7 @@ async function openProjectModal(id) {
           : sb.from('projects').insert(payload);
         const { error } = await op;
         if (error) return toast(error.message, 'err');
+        await invalidateMatches();
         toast('Project saved', 'ok');
         close();
         navigate('projects');
@@ -1230,7 +1351,7 @@ async function renderDocuments() {
           <div class="list-item-header">
             <div>
               <div class="list-item-title">${esc(d.name)}</div>
-              <div class="list-item-sub">${esc(d.type || '')} · ${(d.size / 1024).toFixed(1)} KB · ${fmtDate(d.created_at)}</div>
+              <div class="list-item-sub">${esc(d.type || '')} · ${Number.isFinite(d.size) ? (d.size / 1024).toFixed(1) : '—'} KB · ${fmtDate(d.created_at)}</div>
             </div>
             <div class="list-item-actions">
               <button class="btn btn-secondary btn-sm" data-download="${d.id}">Download</button>
@@ -1451,20 +1572,52 @@ async function renderSettings() {
 function bindSettings() {
   $('#test-ai')?.addEventListener('click', async () => {
     const { data, error } = await sb.functions.invoke('health-check', { body: {} });
-    if (error) return toast('Edge Functions not deployed or unreachable', 'err');
-    toast(data?.ok ? 'Backend reachable' : 'Backend error', data?.ok ? 'ok' : 'err');
+    if (error) return toast('Edge Functions unreachable', 'err');
+    if (!data?.ok) return toast('Backend error', 'err');
+    if (!data.ai_configured) return toast('AI provider not configured — set AI_API_KEY in Supabase Edge Function secrets', 'err');
+    toast(`AI ready (model: ${data.ai_model || 'unknown'})`, 'ok');
   });
   $('#test-edge')?.addEventListener('click', async () => {
     const { data, error } = await sb.functions.invoke('health-check', { body: {} });
     toast(error ? 'Edge Functions failed' : 'OK', error ? 'err' : 'ok');
   });
   $('#delete-account')?.addEventListener('click', async () => {
-    if (!confirm('This deletes your profile, projects, documents, applications and matches. Continue?')) return;
-    for (const t of ['application_events', 'application_answers', 'application_approvals', 'applications', 'opportunity_matches', 'generated_documents', 'projects', 'skills', 'education', 'experience', 'achievements', 'certifications', 'preferences', 'documents', 'notifications', 'audit_logs', 'opportunity_sources']) {
-      await sb.from(t).delete().eq('user_id', state.user.id);
+    const phrase = prompt('Type DELETE in capitals to permanently remove all of your data:');
+    if (phrase !== 'DELETE') return toast('Cancelled', 'err');
+
+    const { data: docs } = await sb.from('documents').select('storage_path').eq('user_id', state.user.id);
+    const paths = (docs || []).map((d) => d.storage_path).filter(Boolean);
+    if (paths.length) {
+      const { error: stErr } = await sb.storage.from('documents').remove(paths);
+      if (stErr) console.error('Storage removal failed', stErr);
     }
-    await sb.from('profiles').delete().eq('user_id', state.user.id);
-    toast('Account data deleted (auth account remains — delete via Supabase dashboard).', 'ok');
+
+    const tables = [
+      'application_events', 'application_answers', 'application_approvals',
+      'applications', 'opportunity_matches', 'generated_documents',
+      'projects', 'skills', 'education', 'experience', 'achievements',
+      'certifications', 'preferences', 'documents', 'notifications',
+      'audit_logs', 'opportunity_sources',
+    ];
+    const failures = [];
+    for (const t of tables) {
+      const { error } = await sb.from(t).delete().eq('user_id', state.user.id);
+      if (error) failures.push(`${t}: ${error.message}`);
+    }
+    const { error: pErr } = await sb.from('profiles').delete().eq('user_id', state.user.id);
+    if (pErr) failures.push(`profiles: ${pErr.message}`);
+
+    state.profile = null;
+    state.cache = {};
+
+    if (failures.length) {
+      console.error('Delete failures', failures);
+      return toast('Some records failed to delete — see console', 'err');
+    }
+
+    await loadProfile();
+    toast('Your data has been deleted. Auth account remains — remove it from Supabase dashboard.', 'ok');
+    navigate('overview');
   });
 }
 

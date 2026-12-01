@@ -1,12 +1,11 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { corsHeaders, json } from '../_shared/cors.ts';
-
-// Real connector framework. Currently supports `manual` (no-op) and `rss` (fetch + parse).
-// Authorized APIs must be added as separate cases with their own credentials.
+import { corsHeaders, json, preflight } from '../_shared/cors.ts';
 
 serve(async (req) => {
-    if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+    if (req.method === 'OPTIONS') return preflight();
+    if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
     try {
         const auth = req.headers.get('Authorization') ?? '';
         const sb = createClient(
@@ -14,8 +13,8 @@ serve(async (req) => {
             Deno.env.get('SUPABASE_ANON_KEY')!,
             { global: { headers: { Authorization: auth } } }
         );
-        const { data: userData } = await sb.auth.getUser();
-        if (!userData?.user) return json({ error: 'Unauthenticated' }, 401);
+        const { data: userData, error: userErr } = await sb.auth.getUser();
+        if (userErr || !userData?.user) return json({ error: 'Unauthenticated' }, 401);
         const userId = userData.user.id;
 
         const body = await req.json().catch(() => ({}));
@@ -26,7 +25,9 @@ serve(async (req) => {
             .select('*')
             .eq('user_id', userId)
             .eq('enabled', true);
-        const targets = source_id ? (sources || []).filter((s: any) => s.id === source_id) : (sources || []);
+        const targets = source_id
+            ? (sources || []).filter((s: any) => s.id === source_id)
+            : (sources || []);
 
         const results: any[] = [];
         let totalNew = 0;
@@ -40,16 +41,13 @@ serve(async (req) => {
 
             try {
                 if (src.integration_type === 'manual') {
-                    // Nothing to sync — manual sources rely on user-submitted records.
+                    // nothing to fetch
                 } else if (src.integration_type === 'rss') {
                     const endpoint = src.config?.endpoint;
                     if (!endpoint) throw new Error('Missing RSS endpoint');
-                    if (test_only) {
-                        const r = await fetch(endpoint, { method: 'GET' });
-                        if (!r.ok) throw new Error(`Feed returned ${r.status}`);
-                    } else {
-                        const r = await fetch(endpoint);
-                        if (!r.ok) throw new Error(`Feed returned ${r.status}`);
+                    const r = await fetch(endpoint);
+                    if (!r.ok) throw new Error(`Feed returned ${r.status}`);
+                    if (!test_only) {
                         const xml = await r.text();
                         const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1]);
                         found = items.length;
@@ -78,13 +76,15 @@ serve(async (req) => {
                 error = (e as Error).message;
             }
 
-            await sb.from('sync_runs').update({
-                status: error ? 'failed' : 'completed',
-                finished_at: new Date().toISOString(),
-                records_found: found,
-                records_new: added,
-                error,
-            }).eq('id', run.id);
+            if (run) {
+                await sb.from('sync_runs').update({
+                    status: error ? 'failed' : 'completed',
+                    finished_at: new Date().toISOString(),
+                    records_found: found,
+                    records_new: added,
+                    error,
+                }).eq('id', run.id);
+            }
 
             await sb.from('opportunity_sources').update({
                 last_synced_at: new Date().toISOString(),
