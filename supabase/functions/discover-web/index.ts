@@ -17,8 +17,8 @@ serve(async (req) => {
         if (!userData?.user) return json({ error: 'Unauthenticated' }, 401);
         const userId = userData.user.id;
 
-        const apiKey = Deno.env.get('SEARCH_API_KEY');
-        if (!apiKey) return json({ error: 'SEARCH_API_KEY not configured in secrets' }, 500);
+        const apiKey = Deno.env.get('SERPAPI_KEY');
+        if (!apiKey) return json({ error: 'SERPAPI_KEY not configured in secrets' }, 500);
 
         // Build query from profile
         const [profile, skills, prefs] = await Promise.all([
@@ -27,52 +27,65 @@ serve(async (req) => {
             sb.from('preferences').select('*').eq('user_id', userId).maybeSingle(),
         ]);
 
-        const skillList = (skills.data || []).map((s) => s.name).slice(0, 6).join(' ');
-        const cats = ((prefs.data?.categories || []) as string[]).join(' OR ') || 'internship OR scholarship OR fellowship';
-        const country = profile.data?.country || prefs.data?.countries?.[0] || '';
+        const skillList = (skills.data || []).map((s) => s.name).slice(0, 4).join(' ');
+        const country = profile.data?.country || prefs.data?.countries?.[0] || 'India';
 
-        const queries = [
-            `${skillList} internship ${country} 2025 apply`,
-            `${skillList} entry level job remote 2025`,
-            `${cats} ${skillList} ${country} apply 2025`,
-        ].filter((q) => q.trim().length > 5);
+        // SerpAPI free tier = 100 searches/month → use ONE query per run
+        const query = (skillList ? `${skillList} internship` : 'internship') + ` ${country} 2025`;
 
         let totalAdded = 0;
         const inserted: any[] = [];
 
-        for (const q of queries) {
-            const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=20`;
-            const res = await fetch(url, {
-                headers: { 'Accept': 'application/json', 'X-Subscription-Token': apiKey },
+        // ---- Google Jobs engine (structured listings) ----
+        const jobsUrl = `https://serpapi.com/search.json?engine=google_jobs&q=${encodeURIComponent(query)}&gl=${country.toLowerCase()}&api_key=${apiKey}`;
+        const jobsRes = await fetch(jobsUrl);
+        const jobsData = jobsRes.ok ? await jobsRes.json() : {};
+
+        for (const j of jobsData.jobs_results || []) {
+            const applyUrl = j.apply_options?.[0]?.link || j.share_link || j.related_links?.[0]?.link;
+            if (!applyUrl) continue;
+            const { error } = await sb.from('opportunities').insert({
+                submitted_by: userId,
+                title: (j.title || 'Opportunity').slice(0, 200),
+                organization: j.company_name || null,
+                location: j.location || null,
+                country: country,
+                remote: /remote/i.test(j.location || ''),
+                description: (j.description || '').slice(0, 2000),
+                application_url: applyUrl,
+                source_url: j.share_link || applyUrl,
+                compensation: j.detected_extensions?.salary || null,
+                availability_status: 'open',
+                category: 'Job',
+                discovered_at: new Date().toISOString(),
             });
-            if (!res.ok) continue;
-            const data = await res.json();
-            const results = data.web?.results || [];
-
-            for (const r of results) {
-                if (!r.url || !r.title) continue;
-                // Skip obvious non-opportunity pages
-                if (!/(job|career|apply|internship|scholarship|fellowship|hiring|opportunit)/i.test(r.url + ' ' + r.title + ' ' + (r.description || ''))) continue;
-
-                const { error } = await sb.from('opportunities').insert({
-                    submitted_by: userId,
-                    title: r.title.slice(0, 200),
-                    organization: new URL(r.url).hostname.replace(/^www\./, ''),
-                    description: (r.description || '').slice(0, 2000),
-                    application_url: r.url,
-                    source_url: r.url,
-                    availability_status: 'open',
-                    category: /scholarship/i.test(r.title + r.description) ? 'Scholarship'
-                        : /fellowship/i.test(r.title + r.description) ? 'Fellowship'
-                            : /research/i.test(r.title + r.description) ? 'Research'
-                                : /intern/i.test(r.title + r.description) ? 'Internship' : 'Job',
-                    discovered_at: new Date().toISOString(),
-                });
-                if (!error) { totalAdded++; inserted.push(r.url); }
-            }
+            if (!error) { totalAdded++; inserted.push(applyUrl); }
         }
 
-        return json({ ok: true, added: totalAdded, urls: inserted.slice(0, 5) });
+        // ---- Google Web (scholarships / fellowships — separate budget) ----
+        const webQuery = `scholarship OR fellowship ${skillList || 'students'} ${country} 2025 apply`;
+        const webUrl = `https://serpapi.com/search.json?engine=google&q=${encodeURIComponent(webQuery)}&num=10&api_key=${apiKey}`;
+        const webRes = await fetch(webUrl);
+        const webData = webRes.ok ? await webRes.json() : {};
+
+        for (const r of webData.organic_results || []) {
+            if (!r.link || !r.title) continue;
+            if (!/(apply|scholarship|fellowship|grant|program)/i.test(r.title + ' ' + (r.snippet || '') + ' ' + r.link)) continue;
+            const { error } = await sb.from('opportunities').insert({
+                submitted_by: userId,
+                title: r.title.slice(0, 200),
+                organization: (() => { try { return new URL(r.link).hostname.replace(/^www\./, ''); } catch { return null; } })(),
+                description: (r.snippet || '').slice(0, 2000),
+                application_url: r.link,
+                source_url: r.link,
+                availability_status: 'open',
+                category: /scholarship/i.test(r.title + r.snippet) ? 'Scholarship' : 'Fellowship',
+                discovered_at: new Date().toISOString(),
+            });
+            if (!error) { totalAdded++; inserted.push(r.link); }
+        }
+
+        return json({ ok: true, added: totalAdded, queries: [query, webQuery] });
     } catch (e) {
         return json({ error: (e as Error).message }, 500);
     }
