@@ -1059,7 +1059,29 @@ function bindListTab(name) {
       try {
         await loadProfile();
       } finally {
-        await invalidateMatches();
+        try {
+          await loadProfile();
+        } finally {
+          await invalidateMatches();
+          toast('Profile saved — searching for new opportunities…', 'ok');
+          $('#user-name').textContent = state.profile?.full_name || state.user.email;
+          (async () => {
+            try {
+              const { data: web } = await sb.functions.invoke('discover-web', { body: {} });
+              const added = web?.added || 0;
+              if (added) toast(`Found ${added} new opportunities — analysing…`, 'ok');
+              const { data: fresh } = await sb.from('opportunities')
+                .select('id').eq('availability_status', 'open')
+                .order('created_at', { ascending: false }).limit(30);
+              for (const o of fresh || []) {
+                await sb.functions.invoke('eligibility-engine', { body: { opportunity_id: o.id } }).catch(() => { });
+              }
+              navigate('discover');
+            } catch (e) {
+              console.error('Auto-discovery failed', e);
+            }
+          })();
+        } invalidateMatches();
         toast('Profile saved — re-analysing opportunities', 'ok');
         $('#user-name').textContent = state.profile?.full_name || state.user.email;
       }
@@ -1329,9 +1351,17 @@ async function openProjectModal(id) {
         const { error } = await op;
         if (error) return toast(error.message, 'err');
         await invalidateMatches();
-        toast('Project saved', 'ok');
+        toast('Project saved — refreshing opportunities…', 'ok');
         close();
-        navigate('projects');
+        sb.functions.invoke('discover-web', { body: {} }).then(async () => {
+          const { data: fresh } = await sb.from('opportunities')
+            .select('id').eq('availability_status', 'open')
+            .order('created_at', { ascending: false }).limit(30);
+          for (const o of fresh || []) {
+            await sb.functions.invoke('eligibility-engine', { body: { opportunity_id: o.id } }).catch(() => { });
+          }
+          navigate('discover');
+        }).catch(() => navigate('projects'));
       };
     },
   });
