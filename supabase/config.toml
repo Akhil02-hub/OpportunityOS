@@ -1,19 +1,5 @@
 project_id = "xuwckxwgbbhpznryloua"
 
-[functions.health-check]
+[functions.main-api]
 verify_jwt = false
-
-[functions.eligibility-engine]
-verify_jwt = false
-
-[functions.document-generator]
-verify_jwt = false
-
-[functions.application-preparation]
-verify_jwt = false
-
-[functions.opportunity-sync]
-verify_jwt = false
-
-[functions.notifications]
-verify_jwt = false
+import_map = "./functions/main-api/import_map.json"

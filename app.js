@@ -60,16 +60,18 @@ function openModal({ title, body, footer = '', onMount }) {
         <div class="modal-footer">${footer || '<button class="btn btn-secondary" id="modal-cancel">Close</button>'}</div>
       </div>
     </div>`;
-  const close = () => { root.innerHTML = ''; };
-  $('#modal-close').onclick = close;
-  const cancel = $('#modal-cancel');
-  if (cancel) cancel.onclick = close;
-  $('#modal-backdrop').addEventListener('click', (e) => {
-    if (e.target.id === 'modal-backdrop') close();
-  });
-  const onKey = (e) => { if (e.key === 'Escape') { document.removeEventListener('keydown', onKey); close(); } };
+  const onKey = (e) => { if (e.key === 'Escape') wrappedClose(); };
+  const wrappedClose = () => {
+    document.removeEventListener('keydown', onKey);
+    root.innerHTML = '';
+  };
   document.addEventListener('keydown', onKey);
-  const wrappedClose = () => { document.removeEventListener('keydown', onKey); close(); };
+  $('#modal-close').onclick = wrappedClose;
+  const cancel = $('#modal-cancel');
+  if (cancel) cancel.onclick = wrappedClose;
+  $('#modal-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-backdrop') wrappedClose();
+  });
   if (onMount) onMount({ close: wrappedClose });
   return { close: wrappedClose };
 }
@@ -88,18 +90,28 @@ function arrayFromComma(str) {
 
 async function invalidateMatches() {
   if (!state.user) return;
-  await sb.from('opportunity_matches').delete().eq('user_id', state.user.id);
+  const { error } = await sb.from('opportunity_matches').delete().eq('user_id', state.user.id);
+  if (error) {
+    console.error('Failed to invalidate matches:', error);
+    toast('Warning: could not clear old matches', 'err');
+    return;
+  }
   state.cache.discoverMatching = false;
   state.cache.discoverAttempted = new Set();
 }
 
 // ---------- Auth ----------
 async function initAuth() {
-  const { data } = await sb.auth.getSession();
-  if (data.session?.user) {
-    state.user = data.session.user;
-    await onSignedIn();
-  } else {
+  try {
+    const { data } = await sb.auth.getSession();
+    if (data?.session?.user) {
+      state.user = data.session.user;
+      await onSignedIn();
+    } else {
+      showAuth();
+    }
+  } catch (err) {
+    console.error('initAuth failed', err);
     showAuth();
   }
   sb.auth.onAuthStateChange((event, session) => {
@@ -236,6 +248,7 @@ async function navigate(page) {
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
   $('#topbar-title').textContent = PAGE_TITLES[page] || 'Overview';
   const view = $('#view');
+  $('#modal-root').innerHTML = '';
   view.innerHTML = `<div class="empty"><p><span class="spinner dark"></span> Loading…</p></div>`;
   try {
     const html = await PAGES[page]();
@@ -301,7 +314,7 @@ async function renderOverview() {
         <div class="stack">
           <div class="card">
             <div class="card-header"><h3>Daily briefing</h3><span class="pill accent">AI</span></div>
-            ${await renderBriefing(strong)}
+            ${await renderBriefing()}
           </div>
           <div class="card">
             <div class="card-header"><h3>Upcoming deadlines</h3><a href="#discover" class="btn btn-ghost btn-sm">Discover</a></div>
@@ -335,7 +348,7 @@ async function renderOverview() {
     </div>`;
 }
 
-async function renderBriefing(strongCount) {
+async function renderBriefing() {
   const recs = await sb.from('opportunity_matches')
     .select('score,opportunity_id,opportunities(id,title,organization,deadline)')
     .eq('user_id', state.user.id)
@@ -453,8 +466,12 @@ async function renderDiscover() {
       <div class="section-title">
         <h2>Explore opportunities</h2>
         <div style="display:flex;gap:8px">
-          <button class="btn btn-secondary" id="add-opp-btn">Add opportunity</button>
+          <button class="btn btn-secondary" id="add-opp-btn">Add manually</button>
           <button class="btn btn-primary" id="sync-sources-btn">Sync sources</button>
+          <button class="btn btn-primary" id="global-analyse-btn" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); box-shadow: 0 2px 6px rgba(16, 185, 129, 0.3);">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            Analyse & Search Web
+          </button>
         </div>
       </div>
       <div class="card">
@@ -496,6 +513,39 @@ function bindDiscover() {
   const addOpp = () => openOpportunityModal();
   $('#add-opp-btn')?.addEventListener('click', addOpp);
   $('#empty-add-opp')?.addEventListener('click', addOpp);
+
+  $('#global-analyse-btn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Searching the web...';
+
+    try {
+      // 1. Fetch new opportunities via SerpAPI (discover-web edge function)
+      const { data: web, error: webErr } = await sb.functions.invoke('discover-web', { body: {} });
+      if (webErr) throw webErr;
+
+      const added = web?.added || 0;
+      if (added) toast(`Found ${added} new opportunities. Analysing...`, 'ok');
+
+      // 2. Fetch unanalysed opportunities
+      const { data: fresh } = await sb.from('opportunities')
+        .select('id').eq('availability_status', 'open')
+        .order('created_at', { ascending: false }).limit(30);
+
+      // 3. Analyse them using the AI matching engine
+      for (const o of fresh || []) {
+        await sb.functions.invoke('eligibility-engine', { body: { opportunity_id: o.id } }).catch(() => { });
+      }
+
+      toast('Analysis complete!', 'ok');
+      navigate('discover');
+    } catch (err) {
+      toast(err.message || 'Search failed. Ensure SERPAPI_KEY is configured.', 'err');
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  });
   $('#sync-sources-btn')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Syncing…';
@@ -746,6 +796,7 @@ function bindApprovals() {
     navigate('approvals');
   }));
   $$('[data-reject]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Reject this application?')) return;
     const id = b.dataset.reject;
     const { error } = await sb.from('applications').update({ status: 'rejected' }).eq('id', id).eq('user_id', state.user.id);
     if (error) return toast(error.message, 'err');
@@ -783,10 +834,11 @@ async function openApplicationReview(id) {
       .from('applications')
       .select('*, opportunities(*), generated_documents(*)')
       .eq('id', id)
+      .eq('user_id', state.user.id)
       .single();
     if (appErr || !app) return toast('Application not found or not accessible', 'err');
 
-    const { data: answers } = await sb.from('application_answers').select('*').eq('application_id', id);
+    const { data: answers } = await sb.from('application_answers').select('*').eq('application_id', id).eq('user_id', state.user.id);
     const o = app.opportunities || {};
     const returnTo = state.currentPage;
     const canSubmit = app.status === 'approved';
@@ -903,7 +955,7 @@ async function renderDocStudio(typeFilter) {
     .eq('user_id', state.user.id)
     .order('updated_at', { ascending: false });
   if (error) throw error;
-  const docs = (data || []).filter((d) => typeFilter === 'any' || d.type === 'resume');
+  const docs = (data || []).filter((d) => typeFilter === 'any' || d.type === typeFilter);
   return `
     <div class="stack">
       <div class="section-title">
@@ -988,7 +1040,6 @@ function bindDocStudio() {
 
 // ---------- Profile ----------
 async function renderProfile() {
-  const p = state.profile || {};
   return `
     <div class="stack" style="gap:16px">
       <div class="section-title"><h2>Master profile</h2></div>
@@ -1237,7 +1288,7 @@ async function renderPreferencesTab() {
         <div class="field"><label>Preferred countries (comma separated)</label><input data-name="countries" value="${esc((p.countries || []).join(', '))}" /></div>
         <div class="row">
           <div class="field"><label>Remote preference</label><select data-name="remote_preference"><option ${p.remote_preference === 'any' ? 'selected' : ''}>any</option><option ${p.remote_preference === 'remote' ? 'selected' : ''}>remote</option><option ${p.remote_preference === 'onsite' ? 'selected' : ''}>onsite</option></select></div>
-          <div class="field"><label>Willing to relocate</label><select data-name="willing_to_relocate"><option value="true" ${p.willing_to_relocate ? 'selected' : ''}>Yes</option><option value="false" ${p.willing_to_relocate === false ? 'selected' : ''}>No</option></select></div>
+          <div class="field"><label>Willing to relocate</label><select data-name="willing_to_relocate"><option value="true" ${p.willing_to_relocate === true ? 'selected' : ''}>Yes</option><option value="false" ${p.willing_to_relocate !== true ? 'selected' : ''}>No</option></select></div>
           <div class="field"><label>Minimum stipend</label><input type="number" data-name="min_stipend" value="${esc(p.min_stipend ?? '')}" /></div>
         </div>
         <div class="row">
@@ -1375,7 +1426,7 @@ async function renderDocuments() {
           <div class="list-item-header">
             <div>
               <div class="list-item-title">${esc(d.name)}</div>
-              <div class="list-item-sub">${esc(d.type || '')} · ${Number.isFinite(d.size) ? (d.size / 1024).toFixed(1) : '—'} KB · ${fmtDate(d.created_at)}</div>
+              <div class="list-item-sub">${esc(d.type || '')} · ${Number.isFinite(Number(d.size)) ? (Number(d.size) / 1024).toFixed(1) : '—'} KB · ${fmtDate(d.created_at)}</div>
             </div>
             <div class="list-item-actions">
               <button class="btn btn-secondary btn-sm" data-download="${d.id}">Download</button>
