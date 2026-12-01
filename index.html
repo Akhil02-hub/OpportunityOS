@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpportunityOS</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <!-- AUTH -->
+    <div id="auth-screen" class="auth-screen hidden">
+        <div class="auth-card">
+            <div class="auth-brand">
+                <div class="brand-mark">O</div>
+                <div>
+                    <h1>OpportunityOS</h1>
+                    <p class="muted">Your AI opportunity &amp; application platform</p>
+                </div>
+            </div>
+            <div class="auth-tabs">
+                <button class="tab active" data-authtab="signin">Sign in</button>
+                <button class="tab" data-authtab="signup">Create account</button>
+            </div>
+            <form id="auth-form" class="stack">
+                <div id="auth-name-wrap" class="field hidden">
+                    <label>Full name</label>
+                    <input type="text" id="auth-name" autocomplete="name" />
+                </div>
+                <div class="field">
+                    <label>Email</label>
+                    <input type="email" id="auth-email" required autocomplete="email" />
+                </div>
+                <div class="field">
+                    <label>Password</label>
+                    <input type="password" id="auth-password" required autocomplete="current-password" minlength="6" />
+                </div>
+                <button type="submit" class="btn btn-primary" id="auth-submit">Sign in</button>
+                <button type="button" class="btn btn-ghost" id="auth-forgot">Forgot password?</button>
+                <p id="auth-msg" class="auth-msg"></p>
+            </form>
+        </div>
+    </div>
+
+    <!-- APP -->
+    <div id="app-shell" class="app-shell hidden">
+        <aside class="sidebar" id="sidebar">
+            <div class="brand">
+                <div class="brand-mark">O</div>
+                <div class="brand-text">OpportunityOS</div>
+            </div>
+            <nav class="nav" id="nav">
+                <a href="#overview" data-page="overview">Overview</a>
+                <a href="#discover" data-page="discover">Discover</a>
+                <a href="#recommended" data-page="recommended">Recommended</a>
+                <a href="#approvals" data-page="approvals">Approval Queue</a>
+                <a href="#applications" data-page="applications">My Applications</a>
+                <div class="nav-group">Studio</div>
+                <a href="#resume-studio" data-page="resume-studio">Resume Studio</a>
+                <a href="#document-studio" data-page="document-studio">Document Studio</a>
+                <div class="nav-group">Profile</div>
+                <a href="#profile" data-page="profile">Master Profile</a>
+                <a href="#projects" data-page="projects">My Projects</a>
+                <a href="#documents" data-page="documents">Documents</a>
+                <div class="nav-group">Workspace</div>
+                <a href="#calendar" data-page="calendar">Calendar</a>
+                <a href="#sources" data-page="sources">Sources</a>
+                <a href="#automation" data-page="automation">Automation</a>
+                <a href="#analytics" data-page="analytics">Analytics</a>
+                <a href="#settings" data-page="settings">Settings</a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-chip">
+                    <div class="avatar" id="user-avatar">U</div>
+                    <div class="user-meta">
+                        <div class="user-name" id="user-name">—</div>
+                        <div class="user-email muted" id="user-email">—</div>
+                    </div>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="logout-btn">Sign out</button>
+            </div>
+        </aside>
+        <div class="main">
+            <header class="topbar">
+                <button class="icon-btn" id="menu-toggle" aria-label="Menu">☰</button>
+                <div class="topbar-title" id="topbar-title">Overview</div>
+                <div class="topbar-actions">
+                    <span class="pill" id="status-pill">Ready</span>
+                </div>
+            </header>
+            <main id="view" class="view"></main>
+        </div>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="app.js"></script>
+</body>
+
+</html>
