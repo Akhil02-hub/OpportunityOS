@@ -890,15 +890,15 @@ function bindDiscover() {
     } catch (err) { toast(err.message || 'Sync failed', 'err'); }
     finally { btn.disabled = false; btn.textContent = 'Sync sources'; }
   });
-  $('[data-verify-listing]').forEach((button) => button.addEventListener('click', async () => {
+  $$('[data-verify-listing]').forEach((button) => button.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     await reviewListing(button.dataset.verifyListing, button.dataset.url);
   }));
-  $('[data-verify-eligibility]').forEach((button) => button.addEventListener('click', async () => {
+  $$('[data-verify-eligibility]').forEach((button) => button.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     await confirmEligibility(button.dataset.verifyEligibility, button.dataset.url, button.dataset.status);
   }));
-  $('[data-apply]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-apply]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     const oppId = b.dataset.apply;
     let appId = null;
@@ -1081,7 +1081,7 @@ async function renderRecommended() {
 
 function bindRecommended() {
   if (!state.user) return;
-  $('[data-prepare]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-prepare]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     b.disabled = true; b.innerHTML = '<span class="spinner"></span> Preparing…';
     try {
@@ -1162,7 +1162,7 @@ async function renderApprovals() {
 
 function bindApprovals() {
   if (!state.user) return;
-  $('[data-approve]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-approve]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     const id = b.dataset.approve;
     b.disabled = true;
@@ -1177,7 +1177,7 @@ function bindApprovals() {
     toast('Application approved', 'ok');
     navigate('approvals');
   }));
-  $('[data-reject]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-reject]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     if (!confirm('Reject this application?')) return;
     const id = b.dataset.reject;
@@ -1188,7 +1188,7 @@ function bindApprovals() {
     toast('Application rejected', 'ok');
     navigate('approvals');
   }));
-  $('[data-gen-doc]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-gen-doc]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     const id = b.dataset.genDoc;
     b.disabled = true; b.innerHTML = '<span class="spinner"></span>';
@@ -1261,7 +1261,7 @@ async function openApplicationReview(id) {
           : `<span class="pill warn">Approve first to enable submission</span>`}`,
       onMount: ({ close }) => {
         $('#modal-cancel').onclick = close;
-        $('[data-save-doc]').forEach((btn) => btn.addEventListener('click', async () => {
+        $$('[data-save-doc]').forEach((btn) => btn.addEventListener('click', async () => {
           if (!state.user) return toast('Session expired. Please sign in again.', 'err');
           const docId = btn.dataset.saveDoc;
           const ta = $(`[data-doc-edit="${docId}"]`);
@@ -1325,7 +1325,7 @@ async function renderApplications() {
 
 function bindApplications() {
   if (!state.user) return;
-  $('[data-status-for]').forEach((sel) => sel.addEventListener('change', async () => {
+  $$('[data-status-for]').forEach((sel) => sel.addEventListener('change', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     const id = sel.dataset.statusFor;
     const { error } = await sb.from('applications').update({ status: sel.value }).eq('id', id).eq('user_id', state.user.id);
@@ -1669,7 +1669,7 @@ function bindListTab(name) {
   // generic list tabs
   $('#add-item-btn')?.addEventListener('click', () => openItemModal(name));
   $$('[data-edit]').forEach((b) => b.addEventListener('click', () => openItemModal(name, b.dataset.edit)));
-  $('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-del]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     if (!confirm('Delete this item?')) return;
     const { error } = await sb.from(name).delete().eq('id', b.dataset.del).eq('user_id', state.user.id);
@@ -2051,7 +2051,7 @@ function bindDocuments() {
     toast('Uploaded', 'ok');
     navigate('documents');
   });
-  $('[data-download]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-download]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     const { data: doc, error: docError } = await sb.from('documents')
       .select('storage_path')
@@ -2064,7 +2064,7 @@ function bindDocuments() {
     if (error) return toast(error.message, 'err');
     window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
   }));
-  $('[data-del-doc]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-del-doc]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     if (!confirm('Delete document?')) return;
     const { data: doc, error: docError } = await sb.from('documents')
@@ -2237,7 +2237,7 @@ function bindSources() {
       },
     });
   });
-  $('[data-test-source]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-test-source]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     b.disabled = true;
     const { data, error } = await sb.functions.invoke('main-api/opportunity-sync', { body: { source_id: b.dataset.testSource, test_only: true } });
@@ -2245,7 +2245,7 @@ function bindSources() {
     if (error) return toast(error.message, 'err');
     toast(data?.message || 'Source test complete', data?.ok ? 'ok' : 'err');
   }));
-  $('[data-del-source]').forEach((b) => b.addEventListener('click', async () => {
+  $$('[data-del-source]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
     if (!confirm('Delete source?')) return;
     const { error } = await sb.from('opportunity_sources').delete().eq('id', b.dataset.delSource).eq('user_id', state.user.id);
