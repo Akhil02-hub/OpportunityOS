@@ -717,6 +717,36 @@ input[type="radio"]:focus-visible {
     font-size: 12px;
 }
 
+.export-section-title {
+    flex-wrap: wrap;
+}
+
+.export-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.export-actions select {
+    width: auto;
+    min-width: 118px;
+}
+
+@media (max-width: 640px) {
+    .export-section-title {
+        align-items: flex-start;
+    }
+
+    .export-actions {
+        width: 100%;
+    }
+
+    .export-actions select {
+        flex: 1;
+    }
+}
+
 /* =============== Tables =============== */
 .table-wrap {
     overflow-x: auto;

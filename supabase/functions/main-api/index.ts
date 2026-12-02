@@ -514,12 +514,11 @@ app.all('/opportunity-sync', async (c) => {
                                 discovered_at: new Date().toISOString(),
                             });
                         }
-                        if (parsed.length) {
-                            // S4 — rely on unique index (source_id, application_url) if present;
-                            // fall back to insert when the index isn't there (returns error per row)
-                            const { data: inserted, error: insErr } = await sb.from('opportunities').insert(parsed).select('id');
-                            if (insErr && insErr.code !== '23505') throw insErr;
-                            added = (inserted || []).length;
+                        for (const opportunity of parsed) {
+                            const { error: insertError } = await sb.from('opportunities').insert(opportunity);
+                            if (insertError?.code === '23505') continue;
+                            if (insertError) throw insertError;
+                            added++;
                         }
                     }
                 } else if (src.integration_type === 'api') {
@@ -531,36 +530,52 @@ app.all('/opportunity-sync', async (c) => {
                 error = (e as Error).message;
             }
 
-            if (run) {
-                await sb.from('sync_runs').update({
-                    status: error ? 'failed' : 'completed',
-                    finished_at: new Date().toISOString(),
-                    records_found: found,
-                    records_new: added,
-                    error,
-                }).eq('id', run.id);
-            }
-
             const { error: updErr } = await sb.rpc('increment_source_count', {
                 p_source_id: src.id,
                 p_delta: added,
             });
+            if (updErr) {
+                const { error: fallbackError } = await sb.from('opportunity_sources').update({
+                    records_count: (src.records_count || 0) + added,
+                }).eq('id', src.id).eq('user_id', userId);
+                if (fallbackError) {
+                    error = [error, `Could not update source count: ${fallbackError.message}`].filter(Boolean).join('; ');
+                }
+            }
             const { error: metaErr } = await sb.from('opportunity_sources').update({
                 last_synced_at: new Date().toISOString(),
                 last_error: error,
-                ...(updErr ? { records_count: (src.records_count || 0) + added } : {}),
-            }).eq('id', src.id);
-            if (metaErr) console.error('Source metadata update failed:', metaErr.message);
+            }).eq('id', src.id).eq('user_id', userId);
+            if (metaErr) {
+                console.error('Source metadata update failed:', metaErr.message);
+                error = [error, `Could not update source metadata: ${metaErr.message}`].filter(Boolean).join('; ');
+            }
+
+            const { error: runUpdateError } = await sb.from('sync_runs').update({
+                status: error ? 'failed' : 'completed',
+                finished_at: new Date().toISOString(),
+                records_found: found,
+                records_new: added,
+                error,
+            }).eq('id', run.id).eq('user_id', userId);
+            if (runUpdateError) {
+                console.error('Sync run update failed:', runUpdateError.message);
+                error = [error, `Could not update sync run: ${runUpdateError.message}`].filter(Boolean).join('; ');
+            }
 
             totalNew += added;
             results.push({ source: src.name, added, found, error });
         }
 
+        const failed = results.filter((result) => result.error).length;
         return c.json({
-            ok: true,
+            ok: failed === 0,
+            partial: failed > 0 && failed < results.length,
             new_records: totalNew,
             results,
-            message: test_only ? 'Source test complete' : 'Sync complete',
+            message: failed
+                ? (test_only ? 'Source test completed with errors' : 'Sync completed with errors')
+                : (test_only ? 'Source test complete' : 'Sync complete'),
         });
     } catch (e) {
         return fail(c, e, statusOf(e));
@@ -805,14 +820,18 @@ app.all('/delete-account', async (c) => {
             requiredEnv('SUPABASE_SERVICE_ROLE_KEY'),
         );
 
-        const { data: docs } = await admin
+        const { data: docs, error: docsError } = await admin
             .from('documents')
             .select('storage_path')
             .eq('user_id', userId);
+        if (docsError) return fail(c, docsError, 500);
         const paths = (docs || []).map((doc: any) => doc.storage_path).filter(Boolean);
         if (paths.length) {
             const { error: storageError } = await admin.storage.from('documents').remove(paths);
-            if (storageError) console.error('Account storage cleanup failed:', storageError.message);
+            if (storageError) {
+                console.error('Account storage cleanup failed:', storageError.message);
+                return c.json({ error: 'Could not remove stored documents; account data was not deleted' }, 500);
+            }
         }
 
         const tables = [

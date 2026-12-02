@@ -110,6 +110,86 @@
     return candidate ? candidate.trim().replace(/\s+/g, ' ') : '';
   }
 
+  function sectionLines(text, aliases) {
+    return extractSection(text, aliases).split(/\r?\n/)
+      .map((line) => line.replace(/^[\s|•\-–—*]+/, '').trim())
+      .filter(Boolean);
+  }
+
+  function extractSkills(text) {
+    const section = extractSection(text, ['skills', 'technical skills', 'core skills', 'technical expertise', 'technologies', 'technology stack', 'tech stack']);
+    const seen = new Set();
+    return section.split(/[,\n;|•]+/)
+      .map((value) => value.replace(/^[\s\-–—*]+|[\s.]+$/g, '').trim())
+      .filter((name) => {
+        const key = name.toLowerCase();
+        if (name.length < 2 || name.length > 80 || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 60)
+      .map((name) => ({ name, category: 'Other' }));
+  }
+
+  function extractEducation(text) {
+    const lines = sectionLines(text, ['education']);
+    if (!lines.length) return [];
+    const joined = lines.join(' ');
+    const institution = lines.find((line) => /\b(university|college|institute|school|academy)\b/i.test(line));
+    if (!institution) return [];
+    const degree = lines.find((line) => /\b(bachelor|master|b\.?tech|b\.?e\.?|m\.?tech|m\.?e\.?|bsc|msc|ph\.?d|diploma|degree|high school)\b/i.test(line)) || '';
+    const branchMatch = degree.match(/\bin\s+(.+)$/i);
+    const years = joined.match(/\b((?:19|20)\d{2})\s*[-–—]\s*((?:19|20)\d{2})\b/);
+    const cgpaMatch = joined.match(/\b(?:cgpa|gpa|grade)\s*[:=-]?\s*(\d+(?:\.\d+)?)/i);
+    return [{
+      institution: institution.slice(0, 200),
+      degree: degree.slice(0, 120) || null,
+      branch: branchMatch ? branchMatch[1].trim().slice(0, 120) : null,
+      start_year: years ? Number(years[1]) : null,
+      end_year: years ? Number(years[2]) : null,
+      cgpa: cgpaMatch ? Number(cgpaMatch[1]) : null,
+    }];
+  }
+
+  function extractExperience(text) {
+    const lines = sectionLines(text, ['experience', 'work experience', 'professional experience', 'internship experience']);
+    const rows = [];
+    for (const line of lines) {
+      let position = '';
+      let company = '';
+      const atMatch = line.match(/^(.+?)\s+(?:at|@)\s+([^|,]+?)(?:\s*[|,]\s*(.*))?$/i);
+      if (atMatch) {
+        position = atMatch[1].trim();
+        company = atMatch[2].trim();
+      } else {
+        const parts = line.split(/\s+[|•]\s+/).map((part) => part.trim()).filter(Boolean);
+        if (parts.length >= 2) {
+          position = parts[0];
+          company = parts[1];
+        }
+      }
+      if (!company) continue;
+      const years = line.match(/\b((?:19|20)\d{2})\s*[-–—]\s*((?:19|20)\d{2}|present|current)\b/i);
+      rows.push({
+        company: company.slice(0, 200),
+        position: position.slice(0, 160) || null,
+        start_date: years ? `${years[1]}-01-01` : null,
+        end_date: years && /^\d{4}$/.test(years[2]) ? `${years[2]}-01-01` : null,
+        current: Boolean(years && /present|current/i.test(years[2])),
+        responsibilities: line.slice(0, 2000),
+      });
+    }
+    return rows.slice(0, 20);
+  }
+
+  function extractSimpleRecords(text, aliases, fieldName) {
+    return sectionLines(text, aliases)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter((line) => line.length >= 2 && line.length <= 240)
+      .slice(0, 30)
+      .map((line) => ({ [fieldName]: line }));
+  }
+
   function extractName(text) {
     const ignored = new Set(SECTION_ALIASES.concat(['resume', 'curriculum vitae', 'cv']).map(normalizeHeading));
     const lines = String(text || '').replace(/\r/g, '').split('\n');
@@ -132,6 +212,11 @@
       email: extractEmail(text),
       phone: extractPhone(text),
       summary: extractSection(text, ['summary', 'professional summary', 'profile', 'professional profile', 'objective', 'career objective']).slice(0, 2000),
+      education: extractEducation(text),
+      skills: extractSkills(text),
+      experience: extractExperience(text),
+      achievements: extractSimpleRecords(text, ['achievements', 'awards'], 'title'),
+      certifications: extractSimpleRecords(text, ['certifications'], 'name'),
     };
     const codingProfiles = {};
     const socialUrls = [];

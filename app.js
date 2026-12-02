@@ -243,8 +243,226 @@ function applyPdfFields(container, values) {
   return applied;
 }
 
+async function insertImportedProfileRows(table, rows, identityFields) {
+  if (!rows.length) return 0;
+  const { data: existing, error: existingError } = await sb.from(table)
+    .select(identityFields.join(','))
+    .eq('user_id', state.user.id);
+  if (existingError) throw existingError;
+
+  const keyFor = (row) => identityFields
+    .map((field) => String(row[field] ?? '').trim().toLowerCase())
+    .join('|');
+  const known = new Set((existing || []).map(keyFor));
+  const pending = [];
+  for (const row of rows) {
+    const key = keyFor(row);
+    if (known.has(key)) continue;
+    known.add(key);
+    pending.push({ ...row, user_id: state.user.id });
+  }
+  if (!pending.length) return 0;
+  const { error } = await sb.from(table).insert(pending);
+  if (error) throw error;
+  return pending.length;
+}
+
+async function importProfileSections(suggestions) {
+  const sections = [
+    ['skills', suggestions.skills || [], ['name']],
+    ['education', suggestions.education || [], ['institution', 'degree', 'start_year', 'end_year']],
+    ['experience', suggestions.experience || [], ['company', 'position', 'start_date']],
+    ['achievements', suggestions.achievements || [], ['title', 'issuer']],
+    ['certifications', suggestions.certifications || [], ['name', 'provider']],
+  ];
+  const imported = {};
+  for (const [table, rows, identityFields] of sections) {
+    imported[table] = await insertImportedProfileRows(table, rows, identityFields);
+  }
+  if (Object.values(imported).some((count) => count > 0)) await invalidateMatches();
+  return imported;
+}
+
 function arrayFromComma(str) {
   return (str || '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+const EXPORT_FORMATS = [
+  ['pdf', 'PDF'],
+  ['docx', 'DOCX (Word)'],
+  ['txt', 'TXT'],
+  ['odt', 'ODT'],
+  ['rtf', 'RTF'],
+];
+
+function exportFormatSelect(id, label) {
+  return `<select id="${id}" aria-label="${esc(label)}">${EXPORT_FORMATS.map(([value, name]) =>
+    `<option value="${value}">${name}</option>`
+  ).join('')}</select>`;
+}
+
+async function downloadExport(title, text, format) {
+  if (!window.OpportunityDocumentExport) {
+    throw new Error('Export tools are unavailable. Reload the page and try again.');
+  }
+  await window.OpportunityDocumentExport.downloadDocument({ title, text, format });
+}
+
+function appendExportFields(lines, fields) {
+  for (const [label, rawValue] of fields) {
+    const value = Array.isArray(rawValue)
+      ? rawValue.filter(Boolean).join(', ')
+      : (rawValue && typeof rawValue === 'object'
+        ? Object.entries(rawValue).filter(([, entry]) => entry).map(([key, entry]) => `${key}: ${entry}`).join(', ')
+        : String(rawValue ?? '').trim());
+    if (value) lines.push(`${label}: ${value}`);
+  }
+}
+
+function appendExportRecords(lines, heading, records, fields) {
+  if (!records?.length) return;
+  lines.push(heading.toUpperCase());
+  for (const record of records) {
+    const values = fields.map(([label, key]) => {
+      const value = Array.isArray(record[key])
+        ? record[key].join(', ')
+        : (record[key] && typeof record[key] === 'object' ? JSON.stringify(record[key]) : record[key]);
+      return value ? `${label}: ${value}` : '';
+    }).filter(Boolean);
+    if (values.length) lines.push(values.join('\n'));
+    lines.push('');
+  }
+}
+
+function profileExportText(data) {
+  const lines = [];
+  appendExportFields(lines, [
+    ['Full name', data.profile.full_name],
+    ['Email', data.profile.email],
+    ['Phone', data.profile.phone],
+    ['Date of birth', data.profile.birth_date],
+    ['Gender', data.profile.gender],
+    ['Nationality', data.profile.nationality],
+    ['College email', data.profile.college_email],
+    ['Address', [data.profile.current_address, data.profile.city, data.profile.district, data.profile.state, data.profile.postal_code, data.profile.country].filter(Boolean).join(', ')],
+    ['Permanent address', data.profile.permanent_address],
+    ['Other links', data.profile.other_links],
+    ['LinkedIn', data.profile.linkedin_url],
+    ['GitHub', data.profile.github_url],
+    ['Portfolio', data.profile.portfolio_url],
+    ['Website', data.profile.personal_website],
+    ['Coding profiles', data.profile.coding_profiles],
+    ['Social links', data.profile.social_links],
+    ['Summary', data.profile.summary],
+    ['Research interests', data.profile.research_interests],
+    ['Research experience', data.profile.research_experience],
+    ['Leadership experience', data.profile.leadership_experience],
+    ['Event organisation experience', data.profile.event_organisation_experience],
+    ['Public speaking experience', data.profile.public_speaking_experience],
+    ['Community experience', data.profile.community_experience],
+  ]);
+  appendExportRecords(lines, 'Education', data.education, [
+    ['Institution', 'institution'], ['Degree', 'degree'], ['Branch', 'branch'],
+    ['Years', 'start_year'], ['Graduation year', 'end_year'], ['CGPA', 'cgpa'],
+    ['Graduation date', 'graduation_date'], ['Current semester', 'current_semester'],
+    ['Class rank', 'class_rank'], ['Attendance', 'attendance_percentage'],
+    ['College AICTE ID', 'college_aicte_id'], ['Backlog details', 'backlog_details'], ['Achievements', 'achievements'],
+  ]);
+  appendExportRecords(lines, 'Skills', data.skills, [
+    ['Skill', 'name'], ['Category', 'category'], ['Proficiency', 'proficiency'], ['Evidence', 'evidence'],
+  ]);
+  appendExportRecords(lines, 'Experience', data.experience, [
+    ['Position', 'position'], ['Company', 'company'], ['Type', 'type'],
+    ['Start date', 'start_date'], ['End date', 'end_date'], ['Current', 'current'],
+    ['Responsibilities', 'responsibilities'], ['Achievements', 'achievements'], ['Skills used', 'skills_used'], ['Reference', 'reference_url'],
+  ]);
+  appendExportRecords(lines, 'Achievements', data.achievements, [
+    ['Title', 'title'], ['Type', 'type'], ['Issuer', 'issuer'], ['Date', 'date'], ['Description', 'description'], ['URL', 'url'],
+  ]);
+  appendExportRecords(lines, 'Certifications', data.certifications, [
+    ['Name', 'name'], ['Provider', 'provider'], ['Completed', 'completion_date'], ['Certificate', 'certificate_url'], ['Credential ID', 'credential_id'],
+  ]);
+  appendExportRecords(lines, 'Projects', data.projects, [
+    ['Name', 'name'], ['Category', 'category'], ['Description', 'description'], ['Problem', 'problem'],
+    ['Solution', 'solution'], ['Architecture', 'architecture'], ['Technologies', 'technologies'],
+    ['Contribution', 'contribution'], ['Team details', 'team_details'], ['Results', 'results'],
+    ['Metrics', 'project_metrics'], ['Skills demonstrated', 'skills_demonstrated'],
+    ['GitHub', 'github_url'], ['Live demo', 'live_url'], ['Demo video', 'demo_url'],
+    ['Documentation', 'documentation_url'], ['Testing report', 'testing_report_url'], ['Screenshots', 'screenshots'],
+  ]);
+  appendExportFields(lines, [
+    ['Preferred categories', data.preferences.categories],
+    ['Preferred countries', data.preferences.countries],
+    ['Preferred roles', data.preferences.preferred_roles],
+    ['Preferred locations', data.preferences.preferred_locations],
+    ['Preferred institutions', data.preferences.preferred_institutions],
+    ['Remote preference', data.preferences.remote_preference],
+    ['Willing to relocate', data.preferences.willing_to_relocate === null ? '' : (data.preferences.willing_to_relocate ? 'Yes' : 'No')],
+    ['Minimum stipend', data.preferences.min_stipend],
+    ['Salary expectation', data.preferences.salary_expectation],
+    ['Weekly hours', data.preferences.weekly_hours],
+    ['Internship duration', data.preferences.internship_duration],
+    ['Availability', data.preferences.joining_availability],
+    ['Availability start', data.preferences.availability_start],
+    ['Work authorisation', data.preferences.work_authorisation],
+    ['Faculty preferences', data.preferences.faculty_preferences],
+    ['Academic calendar', data.preferences.academic_calendar],
+    ['Research interests', data.preferences.research_interests],
+    ['Notes', data.preferences.notes],
+  ]);
+  return lines.join('\n').trim();
+}
+
+async function loadProfileExportData() {
+  const userId = state.user.id;
+  const results = await Promise.all([
+    sb.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
+    sb.from('education').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+    sb.from('skills').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+    sb.from('experience').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+    sb.from('achievements').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+    sb.from('certifications').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
+    sb.from('projects').select('*').eq('user_id', userId).eq('archived', false).order('created_at', { ascending: true }),
+    sb.from('preferences').select('*').eq('user_id', userId).maybeSingle(),
+  ]);
+  const error = results.find((result) => result.error)?.error;
+  if (error) throw error;
+  return {
+    profile: results[0].data || {},
+    education: results[1].data || [],
+    skills: results[2].data || [],
+    experience: results[3].data || [],
+    achievements: results[4].data || [],
+    certifications: results[5].data || [],
+    projects: results[6].data || [],
+    preferences: results[7].data || {},
+  };
+}
+
+function projectExportText(projects) {
+  return projects.map((project, index) => [
+    projects.length > 1 ? `PROJECT ${index + 1}` : '',
+    `Name: ${project.name || ''}`,
+    `Category: ${project.category || ''}`,
+    `Dates: ${[project.start_date, project.end_date].filter(Boolean).join(' - ')}`,
+    `Description: ${project.description || ''}`,
+    `Problem: ${project.problem || ''}`,
+    `Solution: ${project.solution || ''}`,
+    `Architecture: ${project.architecture || ''}`,
+    `Technologies: ${(project.technologies || []).join(', ')}`,
+    `Contribution: ${project.contribution || ''}`,
+    `Team: ${project.team_details || ''}`,
+    `Results: ${project.results || ''}`,
+    `Metrics: ${project.project_metrics || ''}`,
+    `Skills: ${(project.skills_demonstrated || []).join(', ')}`,
+    `GitHub: ${project.github_url || ''}`,
+    `Live URL: ${project.live_url || ''}`,
+    `Demo: ${project.demo_url || ''}`,
+    `Documentation: ${project.documentation_url || ''}`,
+    `Testing report: ${project.testing_report_url || ''}`,
+    `Screenshots: ${project.screenshots ? JSON.stringify(project.screenshots) : ''}`,
+    `Archived: ${project.archived ? 'Yes' : ''}`,
+  ].filter((line) => !line.endsWith(': ')).join('\n')).join('\n\n');
 }
 
 const getFavicon = (url, org) => {
@@ -538,6 +756,8 @@ async function renderOverview() {
     sb.from('opportunities').select('id', { count: 'exact', head: true }).eq('availability_status', 'open'),
     sb.from('notifications').select('*').eq('user_id', state.user.id).eq('read', false).order('created_at', { ascending: false }).limit(5),
   ]);
+  const queryError = [appsRes, matchesRes, oppsRes, notifRes].find((result) => result.error)?.error;
+  if (queryError) throw queryError;
   const apps = appsRes.data || [];
   const matches = matchesRes.data || [];
   const oppsCount = oppsRes.count || 0;
@@ -555,13 +775,15 @@ async function renderOverview() {
   const submitted = apps.filter((a) => ['submitted', 'interview', 'offer'].includes(a.status)).length;
   const interviews = apps.filter((a) => a.status === 'interview').length;
 
-  const upcoming = (await sb.from('opportunities')
+  const { data: upcomingData, error: upcomingError } = await sb.from('opportunities')
     .select('id,title,organization,deadline')
     .eq('availability_status', 'open')
     .not('deadline', 'is', null)
     .gte('deadline', todayISO())
     .order('deadline', { ascending: true })
-    .limit(5)).data || [];
+    .limit(5);
+  if (upcomingError) throw upcomingError;
+  const upcoming = upcomingData || [];
 
   return `
     <div class="stack" style="gap:20px">
@@ -615,6 +837,7 @@ async function renderBriefing() {
     .eq('user_id', state.user.id)
     .order('score', { ascending: false })
     .limit(5);
+  if (recs.error) throw recs.error;
   const rows = recs.data || [];
   if (!rows.length) {
     return `<div class="empty"><p>No matches yet. Add opportunities and run matching from the Discover page.</p></div>`;
@@ -659,7 +882,7 @@ async function renderDiscover() {
   const query = state.cache.discoverQuery || '';
   const category = state.cache.discoverCategory || '';
   if (!state.cache.discoverAttempted) state.cache.discoverAttempted = new Set();
-  const [{ data: opps, error }, { data: matches }, { data: apps }] = await Promise.all([
+  const [{ data: opps, error }, { data: matches, error: matchesError }, { data: apps, error: appsError }] = await Promise.all([
     sb.from('opportunities')
       .select('id,title,organization,category,target_group,country,location,remote,deadline,availability_status,application_url,source_url,last_verified_at,description')
       .order('created_at', { ascending: false })
@@ -668,6 +891,8 @@ async function renderDiscover() {
     sb.from('applications').select('id,opportunity_id,status').eq('user_id', state.user.id),
   ]);
   if (error) throw error;
+  if (matchesError) throw matchesError;
+  if (appsError) throw appsError;
 
   const matchMap = new Map((matches || []).map((m) => [m.opportunity_id, m]));
   const appMap = new Map((apps || []).map((a) => [a.opportunity_id, a]));
@@ -857,9 +1082,10 @@ function bindDiscover() {
       if (web?.errors?.length) console.warn('Some opportunity searches failed:', web.errors);
 
       // 2. Fetch unanalysed opportunities
-      const { data: fresh } = await sb.from('opportunities')
+      const { data: fresh, error: freshError } = await sb.from('opportunities')
         .select('id').eq('availability_status', 'needs_review')
         .order('created_at', { ascending: false }).limit(30);
+      if (freshError) throw freshError;
 
       // 3. Analyse them using the AI matching engine
       for (const o of fresh || []) {
@@ -904,7 +1130,8 @@ function bindDiscover() {
     let appId = null;
 
     // Prevent duplicates check
-    const { data: existing } = await sb.from('applications').select('id,status').eq('user_id', state.user.id).eq('opportunity_id', oppId).maybeSingle();
+    const { data: existing, error: existingError } = await sb.from('applications').select('id,status').eq('user_id', state.user.id).eq('opportunity_id', oppId).maybeSingle();
+    if (existingError) return toast(existingError.message, 'err');
     if (existing && !['submission_failed', 'rejected', 'drafting', 'withdrawn', 'expired'].includes(existing.status)) {
       toast('You have already applied for this opportunity!', 'err');
       navigate('discover');
@@ -1086,7 +1313,8 @@ function bindRecommended() {
     b.disabled = true; b.innerHTML = '<span class="spinner"></span> Preparing…';
     try {
       const oppId = b.dataset.prepare;
-      const { data: existing } = await sb.from('applications').select('id,status').eq('user_id', state.user.id).eq('opportunity_id', oppId).maybeSingle();
+      const { data: existing, error: existingError } = await sb.from('applications').select('id,status').eq('user_id', state.user.id).eq('opportunity_id', oppId).maybeSingle();
+      if (existingError) throw existingError;
       if (existing && !['submission_failed', 'rejected', 'drafting', 'withdrawn', 'expired'].includes(existing.status)) {
         toast('You have already applied for this opportunity!', 'err');
         navigate('recommended');
@@ -1224,7 +1452,8 @@ async function openApplicationReview(id) {
       .single();
     if (appErr || !app) return toast('Application not found or not accessible', 'err');
 
-    const { data: answers } = await sb.from('application_answers').select('*').eq('application_id', id).eq('user_id', state.user.id);
+    const { data: answers, error: answersError } = await sb.from('application_answers').select('*').eq('application_id', id).eq('user_id', state.user.id);
+    if (answersError) throw answersError;
     const o = app.opportunities || {};
     const returnTo = state.currentPage;
     const canSubmit = app.status === 'approved';
@@ -1346,12 +1575,15 @@ async function renderDocStudio(typeFilter) {
     .eq('user_id', state.user.id)
     .order('updated_at', { ascending: false });
   if (error) throw error;
-  const docs = (data || []).filter((d) => typeFilter === 'any' || d.type === typeFilter);
+  const docs = (data || []).filter((d) => typeFilter === 'any' || ['resume', 'cv'].includes(d.type));
   return `
     <div class="stack">
-      <div class="section-title">
-        <h2>${typeFilter === 'any' ? 'Document Studio' : 'Resume Studio'}</h2>
-        <button class="btn btn-secondary" id="new-doc-btn">Generate from opportunity</button>
+      <div class="section-title export-section-title">
+        <h2>${typeFilter === 'any' ? 'Document Studio' : 'Resume &amp; CV Studio'}</h2>
+        <div class="export-actions">
+          ${exportFormatSelect('document-export-format', 'Document export format')}
+          <button class="btn btn-secondary" id="new-doc-btn">Generate from opportunity</button>
+        </div>
       </div>
       ${docs.length ? `<div class="list">${docs.map((d) => `
         <div class="card">
@@ -1362,7 +1594,10 @@ async function renderDocStudio(typeFilter) {
             </div>
             <span class="pill accent">${esc(d.type)}</span>
           </div>
-          <div style="margin-top:12px"><button class="btn btn-secondary btn-sm" data-edit-doc="${d.id}">Edit</button></div>
+          <div class="list-item-actions" style="margin-top:12px">
+            <button class="btn btn-secondary btn-sm" data-export-document="${d.id}">Download</button>
+            <button class="btn btn-secondary btn-sm" data-edit-doc="${d.id}">Edit</button>
+          </div>
         </div>`).join('')}</div>` : `<div class="empty"><h3>No documents yet</h3><p>Generate a resume, CV, cover letter or SOP from a matched opportunity.</p><button class="btn btn-primary" id="new-doc-btn-empty">Generate now</button></div>`}
     </div>`;
 }
@@ -1422,9 +1657,25 @@ function bindDocStudio() {
   };
   $('#new-doc-btn')?.addEventListener('click', openGen);
   $('#new-doc-btn-empty')?.addEventListener('click', openGen);
+  $$('[data-export-document]').forEach((button) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const { data, error } = await sb.from('generated_documents').select('title,type,content')
+        .eq('id', button.dataset.exportDocument).eq('user_id', state.user.id).single();
+      if (error) throw error;
+      const title = data.title || data.type || 'Document';
+      await downloadExport(title, data.content || '', $('#document-export-format').value);
+      toast('Document downloaded', 'ok');
+    } catch (error) {
+      toast(error.message || 'Document export failed', 'err');
+    } finally {
+      button.disabled = false;
+    }
+  }));
   $$('[data-edit-doc]').forEach((b) => b.addEventListener('click', async () => {
-    const { data } = await sb.from('generated_documents').select('*').eq('id', b.dataset.editDoc).single();
-    if (!data) return;
+    const { data, error } = await sb.from('generated_documents').select('*').eq('id', b.dataset.editDoc).eq('user_id', state.user.id).single();
+    if (error) return toast(error.message, 'err');
+    if (!data) return toast('Document not found or not accessible', 'err');
     openModal({
       title: data.title || data.type,
       body: `<textarea id="edit-doc-content" style="min-height:400px;font-family:ui-monospace,monospace;font-size:12.5px">${esc(data.content || '')}</textarea>`,
@@ -1448,10 +1699,16 @@ function bindDocStudio() {
 async function renderProfile() {
   return `
     <div class="stack" style="gap:16px">
-      <div class="section-title"><h2>Master profile</h2></div>
+      <div class="section-title export-section-title">
+        <h2>Master profile</h2>
+        <div class="export-actions">
+          ${exportFormatSelect('profile-export-format', 'Profile export format')}
+          <button class="btn btn-secondary" id="export-profile">Export profile</button>
+        </div>
+      </div>
       <div class="pdf-import-panel card">
         <h3>Import profile from PDF</h3>
-        <p class="muted">Extract contact details, profile links, and summary locally in your browser. Existing values are kept; review the suggestions and save them yourself. The PDF is not uploaded. Text-based PDFs only (10 MB max).</p>
+        <p class="muted">Extract contact details, profile links, education, skills, experience, achievements, and certifications locally in your browser. Personal fields are filled for review; other sections are previewed and added only after confirmation. The PDF is not uploaded. Text-based PDFs only (10 MB max).</p>
         <div class="pdf-import-actions">
           <label class="btn btn-secondary btn-sm" for="profile-pdf-input">Choose resume PDF</label>
           <input id="profile-pdf-input" class="hidden" type="file" accept="application/pdf,.pdf" />
@@ -1467,6 +1724,20 @@ async function renderProfile() {
 
 function bindProfile() {
   if (!state.user) return;
+  $('#export-profile')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const data = await loadProfileExportData();
+      const title = `${data.profile.full_name || 'Master'} Profile`;
+      await downloadExport(title, profileExportText(data), $('#profile-export-format').value);
+      toast('Profile export downloaded', 'ok');
+    } catch (error) {
+      toast(error.message || 'Profile export failed', 'err');
+    } finally {
+      button.disabled = false;
+    }
+  });
   $$('[data-ptab]').forEach((t) => t.addEventListener('click', () => {
     $$('[data-ptab]').forEach((x) => x.classList.toggle('active', x === t));
     loadProfileTab(t.dataset.ptab);
@@ -1483,17 +1754,39 @@ function bindProfile() {
       if (!window.OpportunityPdfImport) throw new Error('PDF import is unavailable. Reload the page and try again.');
       const text = await window.OpportunityPdfImport.extractPdfText(file);
       const suggestions = window.OpportunityPdfImport.extractProfile(text);
-      if (!Object.values(suggestions).some((value) => typeof value === 'string' && value.trim())) {
+      const hasData = Object.values(suggestions).some((value) =>
+        (typeof value === 'string' && value.trim()) || (Array.isArray(value) && value.length > 0)
+      );
+      if (!hasData) {
         throw new Error('No recognizable profile details were found in this PDF.');
       }
       if (!input.isConnected) return;
       $$('[data-ptab]').forEach((tab) => tab.classList.toggle('active', tab.dataset.ptab === 'personal'));
       await loadProfileTab('personal');
       const applied = applyPdfFields($('#profile-tab-body'), suggestions);
-      status.textContent = applied
-        ? `Filled ${applied} empty field${applied === 1 ? '' : 's'}. Review and save your profile.`
-        : 'Details found, but existing values were kept. Clear fields you want to replace and import again.';
-      toast(applied ? 'PDF details extracted. Review them, then save your profile.' : 'Existing profile values were preserved.', applied ? 'ok' : '');
+      const importableSections = [
+        ['skills', 'skill', suggestions.skills || []],
+        ['education', 'education', suggestions.education || []],
+        ['experience', 'experience', suggestions.experience || []],
+        ['achievements', 'achievement', suggestions.achievements || []],
+        ['certifications', 'certification', suggestions.certifications || []],
+      ].filter(([, , rows]) => rows.length);
+      let sectionMessage = '';
+      if (importableSections.length) {
+        const preview = importableSections.map(([table, label, rows]) => {
+          const names = rows.slice(0, 4).map((row) => row.name || row.title || row.institution || row.company).filter(Boolean);
+          return `${label}: ${rows.length}${names.length ? ` (${names.join(', ')})` : ''}`;
+        }).join('\n');
+        if (confirm(`Import these resume sections into your profile? Existing entries are kept and duplicates are skipped.\n\n${preview}`)) {
+          const imported = await importProfileSections(suggestions);
+          const total = Object.values(imported).reduce((sum, count) => sum + count, 0);
+          sectionMessage = ` Imported ${total} new profile record${total === 1 ? '' : 's'}; duplicates were skipped.`;
+        } else {
+          sectionMessage = ' Other sections were not saved.';
+        }
+      }
+      status.textContent = `${applied ? `Filled ${applied} empty personal field${applied === 1 ? '' : 's'}. Review and save those fields.` : 'Existing personal values were preserved.'}${sectionMessage}`;
+      toast(applied ? 'Resume details extracted. Review the personal fields and save them.' : 'Resume details extracted; existing personal values were preserved.', applied ? 'ok' : '');
     } catch (error) {
       status.textContent = error.message || 'PDF extraction failed.';
       toast(status.textContent, 'err');
@@ -1681,7 +1974,8 @@ function bindListTab(name) {
 }
 
 async function renderListTab(table, columns, fieldsDef) {
-  const { data } = await sb.from(table).select('*').eq('user_id', state.user.id).order('created_at', { ascending: false });
+  const { data, error } = await sb.from(table).select('*').eq('user_id', state.user.id).order('created_at', { ascending: false });
+  if (error) throw error;
   const rows = data || [];
   return `
     <div class="card">
@@ -1795,7 +2089,8 @@ async function openItemModal(table, editId) {
 }
 
 async function renderPreferencesTab() {
-  const { data } = await sb.from('preferences').select('*').eq('user_id', state.user.id).maybeSingle();
+  const { data, error } = await sb.from('preferences').select('*').eq('user_id', state.user.id).maybeSingle();
+  if (error) throw error;
   const p = data || {};
   return `
     <div class="card">
@@ -1836,8 +2131,14 @@ async function renderProjects() {
   const projects = data || [];
   return `
     <div class="stack">
-      <div class="section-title"><h2>My Projects (${projects.length})</h2>
-        <button class="btn btn-primary" id="add-project-btn">Add project</button></div>
+      <div class="section-title export-section-title">
+        <h2>My Projects (${projects.length})</h2>
+        <div class="export-actions">
+          ${exportFormatSelect('projects-export-format', 'Project export format')}
+          <button class="btn btn-secondary" id="export-projects" ${projects.length ? '' : 'disabled'}>Export all</button>
+          <button class="btn btn-primary" id="add-project-btn">Add project</button>
+        </div>
+      </div>
       ${projects.length ? `<div class="list">${projects.map((p) => `
         <div class="card">
           <div class="list-item-header">
@@ -1846,6 +2147,7 @@ async function renderProjects() {
               <div class="list-item-sub">${esc(p.category || '')} ${p.start_date ? '· ' + fmtDate(p.start_date) : ''}</div>
             </div>
             <div class="list-item-actions">
+              <button class="btn btn-secondary btn-sm" data-export-project="${p.id}">Export</button>
               <button class="btn btn-secondary btn-sm" data-edit-project="${p.id}">Edit</button>
               <button class="btn btn-danger btn-sm" data-del-project="${p.id}">Delete</button>
             </div>
@@ -1860,6 +2162,37 @@ function bindProjects() {
   if (!state.user) return;
   $('#add-project-btn')?.addEventListener('click', () => openProjectModal());
   $('#empty-add-project')?.addEventListener('click', () => openProjectModal());
+  $('#export-projects')?.addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const { data, error } = await sb.from('projects').select('*').eq('user_id', state.user.id)
+        .eq('archived', false).order('created_at', { ascending: true });
+      if (error) throw error;
+      if (!data?.length) throw new Error('There are no projects to export.');
+      await downloadExport('My Projects', projectExportText(data), $('#projects-export-format').value);
+      toast('Projects export downloaded', 'ok');
+    } catch (error) {
+      toast(error.message || 'Project export failed', 'err');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $$('[data-export-project]').forEach((button) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const { data, error } = await sb.from('projects').select('*').eq('id', button.dataset.exportProject)
+        .eq('user_id', state.user.id).maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('Project not found or not accessible.');
+      await downloadExport(data.name || 'Project', projectExportText([data]), $('#projects-export-format').value);
+      toast('Project export downloaded', 'ok');
+    } catch (error) {
+      toast(error.message || 'Project export failed', 'err');
+    } finally {
+      button.disabled = false;
+    }
+  }));
   $$('[data-edit-project]').forEach((b) => b.addEventListener('click', () => openProjectModal(b.dataset.editProject)));
   $$('[data-del-project]').forEach((b) => b.addEventListener('click', async () => {
     if (!state.user) return toast('Session expired. Please sign in again.', 'err');
@@ -2074,10 +2407,10 @@ function bindDocuments() {
       .maybeSingle();
     if (docError) return toast(docError.message, 'err');
     if (!doc) return toast('Document not found', 'err');
-    const { error } = await sb.from('documents').delete().eq('id', b.dataset.delDoc).eq('user_id', state.user.id);
-    if (error) return toast(error.message, 'err');
     const { error: storageError } = await sb.storage.from('documents').remove([doc.storage_path]);
-    if (storageError) console.error('Storage cleanup failed:', storageError);
+    if (storageError) return toast(`Could not delete the stored file: ${storageError.message}`, 'err');
+    const { error } = await sb.from('documents').delete().eq('id', b.dataset.delDoc).eq('user_id', state.user.id);
+    if (error) return toast(`File deleted, but its document record could not be removed: ${error.message}`, 'err');
     toast('Deleted', 'ok');
     navigate('documents');
   }));
@@ -2085,13 +2418,14 @@ function bindDocuments() {
 
 // ---------- Calendar ----------
 async function renderCalendar() {
-  const { data } = await sb.from('opportunities')
+  const { data, error } = await sb.from('opportunities')
     .select('id,title,deadline')
     .eq('submitted_by', state.user.id)
     .not('deadline', 'is', null)
     .gte('deadline', todayISO())
     .order('deadline', { ascending: true })
     .limit(50);
+  if (error) throw error;
   const items = data || [];
   return `
     <div class="card">
@@ -2105,7 +2439,8 @@ async function renderCalendar() {
 
 // ---------- Sources ----------
 async function renderSources() {
-  const { data } = await sb.from('opportunity_sources').select('*').eq('user_id', state.user.id);
+  const { data, error } = await sb.from('opportunity_sources').select('*').eq('user_id', state.user.id);
+  if (error) throw error;
   const sources = data || [];
   return `
     <div class="stack">
@@ -2288,8 +2623,14 @@ async function renderAutomation() {
 
 // ---------- Analytics ----------
 async function renderAnalytics() {
-  const apps = (await sb.from('applications').select('status,created_at').eq('user_id', state.user.id)).data || [];
-  const matches = (await sb.from('opportunity_matches').select('score').eq('user_id', state.user.id)).data || [];
+  const [appsResult, matchesResult] = await Promise.all([
+    sb.from('applications').select('status,created_at').eq('user_id', state.user.id),
+    sb.from('opportunity_matches').select('score').eq('user_id', state.user.id),
+  ]);
+  if (appsResult.error) throw appsResult.error;
+  if (matchesResult.error) throw matchesResult.error;
+  const apps = appsResult.data || [];
+  const matches = matchesResult.data || [];
   const byStatus = apps.reduce((acc, a) => { acc[a.status] = (acc[a.status] || 0) + 1; return acc; }, {});
   const buckets = ['0-20', '21-40', '41-60', '61-80', '81-100'];
   const matchBuckets = buckets.map((b) => {

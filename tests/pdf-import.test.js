@@ -34,6 +34,36 @@ TypeScript, React, PostgreSQL`);
   assert.match(profile.summary, /accessible web applications/);
 });
 
+test('extracts structured education, skills, experience, achievements, and certifications', () => {
+  const profile = extractProfile(`Jordan Lee
+
+EDUCATION
+Bachelor of Technology in Computer Science
+Example University
+2021 - 2025 | CGPA: 8.7
+
+SKILLS
+TypeScript, React, PostgreSQL
+
+EXPERIENCE
+Software Engineer Intern at Acme | 2024 - 2025
+
+ACHIEVEMENTS
+Regional Hackathon Winner
+
+CERTIFICATIONS
+AWS Certified Cloud Practitioner`);
+
+  assert.equal(profile.education[0].institution, 'Example University');
+  assert.equal(profile.education[0].branch, 'Computer Science');
+  assert.equal(profile.education[0].start_year, 2021);
+  assert.deepEqual(profile.skills.map((skill) => skill.name), ['TypeScript', 'React', 'PostgreSQL']);
+  assert.equal(profile.experience[0].company, 'Acme');
+  assert.equal(profile.experience[0].position, 'Software Engineer Intern');
+  assert.equal(profile.achievements[0].title, 'Regional Hackathon Winner');
+  assert.equal(profile.certifications[0].name, 'AWS Certified Cloud Practitioner');
+});
+
 test('extracts structured project details and URLs', () => {
   const project = extractProject(`DESCRIPTION:
 An opportunity tracking dashboard.

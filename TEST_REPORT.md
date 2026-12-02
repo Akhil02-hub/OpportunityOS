@@ -7,12 +7,15 @@
 | Sign up / sign in / sign out | Auth screen |
 | Session persistence | Refresh the page — you remain signed in |
 | Profile CRUD (personal, education, skills, experience, achievements, certifications, preferences) | Profile page → add/edit/delete → refresh |
+| Resume PDF profile import | Master Profile → choose a text-based PDF → review personal fields and confirm other sections |
 | Projects CRUD | Projects page |
+| Profile and project exports | Export a full profile, all projects, or one project as PDF, DOCX, TXT, ODT, or RTF |
 | Document upload + download | Documents page → upload → download |
 | Manual opportunity add | Discover → "Add opportunity" |
 | Opportunity list + search + category filter | Discover |
 | Eligibility & match scoring | Discover → "Analyse" → Recommended page |
 | AI resume / CV / cover letter / SOP generation | Document Studio / Resume Studio or from Approval Queue |
+| Generated document export | Resume & CV Studio or Document Studio → Download in PDF, DOCX, TXT, ODT, or RTF |
 | Application draft creation | Recommended → "Prepare application" |
 | Approval queue (approve / reject) | Approval Queue page |
 | Document editing | Approval Queue → Review |

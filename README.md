@@ -12,7 +12,7 @@ OpportunityOS helps students discover opportunities, compare eligibility, prepar
 ## Setup
 
 1. Create a Supabase project and link the repository with the Supabase CLI.
-2. Apply every migration in `supabase/migrations/`, including `005_profile_enrichment_and_verification.sql` (for a linked project, run `supabase db push`).
+2. Apply every migration in `supabase/migrations/`, including `005_profile_enrichment_and_verification.sql` and `006_fix_opportunity_and_application_constraints.sql` (for a linked project, run `supabase db push`). Migration 006 stops with an explicit error if duplicate active applications need resolving first.
 3. Configure the Edge Function secrets used by the app:
 
    ```text
@@ -50,7 +50,7 @@ The public Vercel origin is `https://opportunityos-pi.vercel.app/`. Root-level `
 
 ## Profile and document privacy
 
-Only enter information needed for your use of the app. Do not upload passport, bank, caste/disability, or family-income records unless a specific official application requires them. Uploaded files are stored in the user's private Supabase Storage bucket until deleted. Profile and project PDF import extracts selectable text locally in the browser using a pinned PDF.js module loaded on demand; the PDF is not uploaded or sent to the AI provider. Scanned/image-only PDFs are not supported. When you generate documents or run eligibility matching, relevant profile and opportunity information is sent to the AI provider configured for the Edge Function. Review the provider's data policy before configuring it. Generated documents should be reviewed and edited before use.
+Only enter information needed for your use of the app. Do not upload passport, bank, caste/disability, or family-income records unless a specific official application requires them. Uploaded files are stored in the user's private Supabase Storage bucket until deleted. Profile and project PDF import extracts selectable text locally in the browser using a pinned PDF.js module loaded on demand; the PDF is not uploaded or sent to the AI provider. Scanned/image-only PDFs are not supported. Profile, project, resume, and CV exports are generated in the browser as PDF, DOCX, TXT, ODT, or RTF; export content is not uploaded. The PDF/Office export libraries are loaded from pinned public CDNs when first needed. When you generate documents or run eligibility matching, relevant profile and opportunity information is sent to the AI provider configured for the Edge Function. Review the provider's data policy before configuring it. Generated documents should be reviewed and edited before use.
 
 ## Edge Function routes
 
