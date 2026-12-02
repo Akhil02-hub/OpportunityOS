@@ -2,23 +2,155 @@
 <html lang="en">
 
 <head>
+    <meta name="google-site-verification" content="Aj4jguP6VEZ94BsMCynn5EB7nNt-JFFVdkzViuLCl5I" />
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OpportunityOS</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description"
+        content="Discover internships, scholarships, fellowships, and student programs. Compare eligibility, prepare tailored application documents, and track your opportunities with OpportunityOS." />
+    <meta name="theme-color" content="#4f46e5" />
+    <meta name="color-scheme" content="light" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="author" content="Amarachintha Akhil" />
+    <link rel="canonical" href="https://opportunityos-pi.vercel.app/" />
+    <link rel="me" href="https://www.linkedin.com/in/amarachinthaakhil/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="OpportunityOS" />
+    <meta property="og:title" content="OpportunityOS | Student Opportunities" />
+    <meta property="og:description"
+        content="Discover student opportunities, compare eligibility, prepare tailored application documents, and track your applications." />
+    <meta property="og:url" content="https://opportunityos-pi.vercel.app/" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="OpportunityOS | Student Opportunities" />
+    <meta name="twitter:description"
+        content="Discover student opportunities, compare eligibility, prepare tailored application documents, and track your applications." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "WebApplication",
+            "name": "OpportunityOS",
+            "url": "https://opportunityos-pi.vercel.app/",
+            "description": "A student opportunity discovery and application-preparation platform.",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "featureList": [
+                "Discover internships, scholarships, fellowships, competitions, and student programs",
+                "Review opportunity eligibility and profile matches",
+                "Manage profile, education, skills, experience, certifications, and projects",
+                "Import text-based resume and project PDFs locally in the browser",
+                "Generate and edit tailored resumes, CVs, cover letters, statements, and portfolios",
+                "Track application drafts, approvals, statuses, and deadlines",
+                "Store and manage private application documents"
+            ],
+            "creator": {
+                "@type": "Person",
+                "name": "Amarachintha Akhil",
+                "url": "https://www.linkedin.com/in/amarachinthaakhil/"
+            }
+        }
+    </script>
     <link rel="stylesheet" href="style.css" />
+    <style>
+        .skip-link {
+            position: absolute;
+            left: -9999px;
+            top: auto;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            z-index: 9999;
+        }
+
+        .skip-link:focus {
+            left: 8px;
+            top: 8px;
+            width: auto;
+            height: auto;
+            padding: 8px 12px;
+            background: #fff;
+            color: #0f172a;
+            border: 1px solid #4f46e5;
+            border-radius: 8px;
+            outline: 2px solid #4f46e5;
+            outline-offset: 2px;
+            text-decoration: none;
+            font: 600 13px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        .fatal-msg {
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            padding: 24px;
+            margin: 24px auto;
+            max-width: 640px;
+            border: 1px solid #e3e6ee;
+            border-radius: 12px;
+            background: #fff;
+            color: #0f172a;
+        }
+
+        .fatal-msg h1 {
+            font-size: 18px;
+            margin: 0 0 8px;
+        }
+
+        .fatal-msg p {
+            margin: 0;
+            font-size: 14px;
+            color: #5b6478;
+        }
+
+        #fatal-banner[hidden] {
+            display: none !important;
+        }
+    </style>
 </head>
 
 <body>
-    <!-- AUTH -->
-    <div id="auth-screen" class="auth-screen hidden">
+    <a class="skip-link" href="#view">Skip to main content</a>
+
+    <noscript>
+        <div class="fatal-msg">
+            <h1>JavaScript is required</h1>
+            <p>OpportunityOS relies on JavaScript. Please enable it in your browser settings and reload the page.</p>
+        </div>
+    </noscript>
+
+    <div id="fatal-banner" class="fatal-msg" role="alert" hidden>
+        <h1>Something went wrong</h1>
+        <p id="fatal-banner-msg">The application failed to load. Please check your connection and reload the page.</p>
+    </div>
+    <script>
+        (function () {
+            function showFatalBanner(message) {
+                var b = document.getElementById('fatal-banner');
+                if (!b) return;
+                b.hidden = false;
+                var m = document.getElementById('fatal-banner-msg');
+                if (m && message) m.textContent = 'The application failed to load: ' + message;
+            }
+            window.addEventListener('error', function (e) {
+                if (!e) return;
+                if (e.message && /ResizeObserver|favicon/i.test(e.message)) return;
+                showFatalBanner((e.error && e.error.message) || e.message);
+            });
+            window.addEventListener('unhandledrejection', function (e) {
+                var r = e && e.reason;
+                showFatalBanner(r && (r.message || String(r)));
+            });
+        })();
+    </script>
+
+    <!-- AUTH (visible by default; app.js hides it when a session exists) -->
+    <div id="auth-screen" class="auth-screen">
         <div class="auth-card">
             <div class="auth-brand">
                 <div class="brand-mark">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="10" />
                         <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                         <path d="M2 12h20" />
@@ -29,26 +161,31 @@
                     <p class="muted">Your AI opportunity &amp; application platform</p>
                 </div>
             </div>
-            <div class="auth-tabs">
-                <button class="tab active" data-authtab="signin">Sign in</button>
-                <button class="tab" data-authtab="signup">Create account</button>
+            <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+                <button type="button" class="tab active" role="tab" id="tab-signin" aria-selected="true"
+                    aria-controls="auth-form" data-authtab="signin">Sign in</button>
+                <button type="button" class="tab" role="tab" id="tab-signup" aria-selected="false"
+                    aria-controls="auth-form" data-authtab="signup">Create account</button>
             </div>
             <form id="auth-form" class="stack">
                 <div id="auth-name-wrap" class="field hidden">
-                    <label>Full name</label>
-                    <input type="text" id="auth-name" autocomplete="name" />
+                    <label for="auth-name">Full name</label>
+                    <input type="text" id="auth-name" name="name" autocomplete="name" autocapitalize="words"
+                        spellcheck="false" />
                 </div>
                 <div class="field">
-                    <label>Email</label>
-                    <input type="email" id="auth-email" required autocomplete="email" />
+                    <label for="auth-email">Email</label>
+                    <input type="email" id="auth-email" name="email" required autocomplete="email" autocapitalize="off"
+                        autocorrect="off" spellcheck="false" inputmode="email" />
                 </div>
                 <div class="field">
-                    <label>Password</label>
-                    <input type="password" id="auth-password" required autocomplete="current-password" minlength="6" />
+                    <label for="auth-password">Password</label>
+                    <input type="password" id="auth-password" name="password" required autocomplete="current-password"
+                        autocapitalize="off" spellcheck="false" />
                 </div>
                 <button type="submit" class="btn btn-primary" id="auth-submit">Sign in</button>
                 <button type="button" class="btn btn-ghost" id="auth-forgot">Forgot password?</button>
-                <p id="auth-msg" class="auth-msg"></p>
+                <p id="auth-msg" class="auth-msg" role="alert" aria-live="assertive"></p>
             </form>
         </div>
     </div>
@@ -59,7 +196,7 @@
             <div class="brand">
                 <div class="brand-mark">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="10" />
                         <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
                         <path d="M2 12h20" />
@@ -68,10 +205,10 @@
                 <div class="brand-text">OpportunityOS</div>
             </div>
 
-            <nav class="nav" id="nav">
+            <nav class="nav" id="nav" aria-label="Primary">
                 <a href="#overview" data-page="overview">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <rect x="3" y="3" width="7" height="7" />
                         <rect x="14" y="3" width="7" height="7" />
                         <rect x="14" y="14" width="7" height="7" />
@@ -81,7 +218,7 @@
                 </a>
                 <a href="#discover" data-page="discover">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <circle cx="11" cy="11" r="8" />
                         <path d="m21 21-4.3-4.3" />
                     </svg>
@@ -89,7 +226,7 @@
                 </a>
                 <a href="#recommended" data-page="recommended">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path
                             d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" />
                         <path d="M15 5.764v15" />
@@ -99,7 +236,7 @@
                 </a>
                 <a href="#approvals" data-page="approvals">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                         <path d="m9 11 3 3L22 4" />
                     </svg>
@@ -107,17 +244,17 @@
                 </a>
                 <a href="#applications" data-page="applications">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <rect width="20" height="14" x="2" y="7" rx="2" ry="2" />
                         <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
                     </svg>
                     My Applications
                 </a>
 
-                <div class="nav-group">Studio</div>
+                <h2 class="nav-group" id="nav-group-studio">Studio</h2>
                 <a href="#resume-studio" data-page="resume-studio">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
                         <polyline points="14 2 14 8 20 8" />
                     </svg>
@@ -125,7 +262,7 @@
                 </a>
                 <a href="#document-studio" data-page="document-studio">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path d="M4 22h14a2 2 0 0 0 2-2V7.5L14.5 2H6a2 2 0 0 0-2 2v4" />
                         <polyline points="14 2 14 8 20 8" />
                         <path d="M2 15h10" />
@@ -135,10 +272,10 @@
                     Document Studio
                 </a>
 
-                <div class="nav-group">Profile</div>
+                <h2 class="nav-group" id="nav-group-profile">Profile</h2>
                 <a href="#profile" data-page="profile">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
                         <circle cx="12" cy="7" r="4" />
                     </svg>
@@ -146,7 +283,7 @@
                 </a>
                 <a href="#projects" data-page="projects">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <polyline points="16 18 22 12 16 6" />
                         <polyline points="8 6 2 12 8 18" />
                     </svg>
@@ -154,17 +291,17 @@
                 </a>
                 <a href="#documents" data-page="documents">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path
                             d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                     </svg>
                     Documents
                 </a>
 
-                <div class="nav-group">Workspace</div>
+                <h2 class="nav-group" id="nav-group-workspace">Workspace</h2>
                 <a href="#calendar" data-page="calendar">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <rect width="18" height="18" x="3" y="4" rx="2" ry="2" />
                         <line x1="16" x2="16" y1="2" y2="6" />
                         <line x1="8" x2="8" y1="2" y2="6" />
@@ -174,7 +311,7 @@
                 </a>
                 <a href="#sources" data-page="sources">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="10" />
                         <line x1="2" x2="22" y1="12" y2="12" />
                         <path
@@ -184,14 +321,14 @@
                 </a>
                 <a href="#automation" data-page="automation">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                     </svg>
                     Automation
                 </a>
                 <a href="#analytics" data-page="analytics">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <line x1="12" x2="12" y1="20" y2="10" />
                         <line x1="18" x2="18" y1="20" y2="4" />
                         <line x1="6" x2="6" y1="20" y2="16" />
@@ -200,7 +337,7 @@
                 </a>
                 <a href="#settings" data-page="settings">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path
                             d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
                         <circle cx="12" cy="12" r="3" />
@@ -216,9 +353,9 @@
                         <div class="user-email muted" id="user-email">—</div>
                     </div>
                 </div>
-                <button class="btn btn-ghost btn-sm" id="logout-btn">
+                <button type="button" class="btn btn-ghost btn-sm" id="logout-btn">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
                         <polyline points="16 17 21 12 16 7" />
                         <line x1="21" x2="9" y1="12" y2="12" />
@@ -229,27 +366,39 @@
         </aside>
         <div class="main">
             <header class="topbar">
-                <button class="icon-btn" id="menu-toggle" aria-label="Menu">
+                <button type="button" class="icon-btn" id="menu-toggle" aria-label="Open navigation"
+                    aria-expanded="false" aria-controls="sidebar">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                         <line x1="4" x2="20" y1="12" y2="12" />
                         <line x1="4" x2="20" y1="6" y2="6" />
                         <line x1="4" x2="20" y1="18" y2="18" />
                     </svg>
                 </button>
-                <div class="topbar-title" id="topbar-title">Overview</div>
+                <h1 class="topbar-title" id="topbar-title">Overview</h1>
                 <div class="topbar-actions">
-                    <span class="pill" id="status-pill">Ready</span>
+                    <span class="pill" id="status-pill" role="status" aria-live="polite">Ready</span>
                 </div>
             </header>
-            <main id="view" class="view"></main>
+            <main id="view" class="view" tabindex="-1">
+                <div class="empty">
+                    <p><span class="spinner dark"></span> Loading…</p>
+                </div>
+            </main>
         </div>
     </div>
 
     <div id="modal-root"></div>
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"
+        crossorigin="anonymous"></script>
+    <script>
+        if (!window.supabase) {
+            document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" crossorigin="anonymous"><\/script>');
+        }
+    </script>
+    <script src="pdf-import.js"></script>
     <script src="app.js"></script>
 </body>
 

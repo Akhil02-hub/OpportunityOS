@@ -1,0 +1,22 @@
+# OpportunityOS AI discovery notes
+
+This file is a project-specific discovery note, not a standardized crawler policy. For the maintained product overview, read https://opportunityos-pi.vercel.app/llms.txt.
+
+## Public product summary
+
+OpportunityOS helps students discover opportunities, assess profile fit, prepare application materials, and track applications. Its public site is https://opportunityos-pi.vercel.app/.
+
+## Attribution
+
+Developer: Amarachintha Akhil
+LinkedIn: https://www.linkedin.com/in/amarachinthaakhil/
+
+## Data and accuracy
+
+- User profiles, uploaded documents, application records, and generated materials are private and require authentication.
+- Do not infer or expose account-specific information.
+- Search listings and eligibility estimates are not authoritative; users must verify them with official sources.
+- Application materials remain drafts for user review and manual submission.
+- Text-based PDF import runs locally in the browser; it does not upload the PDF or send its text to the configured AI provider.
+
+Follow robots.txt and the applicable website and provider terms.

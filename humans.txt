@@ -1,0 +1,14 @@
+/* TEAM */
+Developer: Amarachintha Akhil
+LinkedIn: https://www.linkedin.com/in/amarachinthaakhil/
+
+/* SITE */
+Name: OpportunityOS
+URL: https://opportunityos-pi.vercel.app/
+Description: Student opportunity discovery and application preparation
+Stack: HTML, CSS, vanilla JavaScript, Supabase, Hono Edge Functions
+
+/* FEATURES */
+Opportunity discovery, profile and eligibility matching, project and profile management,
+local PDF text import, tailored document generation, application review and tracking,
+private document storage, deadline calendar, notifications, and analytics.

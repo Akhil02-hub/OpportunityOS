@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Authenticated dashboard data is unavailable to public crawlers.
+Sitemap: https://opportunityos-pi.vercel.app/sitemap.xml

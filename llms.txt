@@ -1,0 +1,35 @@
+# OpportunityOS
+
+> OpportunityOS helps students discover internships, scholarships, fellowships, competitions, and student programs; assess profile fit; prepare application materials; and track application work.
+
+## Product
+
+OpportunityOS is a browser-based, authenticated application built with HTML, CSS, vanilla JavaScript, and Supabase. Its public entry point is https://opportunityos-pi.vercel.app/. Dashboard information is private to signed-in users.
+
+## Features
+
+- Discover opportunities across internships, scholarships, fellowships, open-source programs, competitions, student programs, and company career portals.
+- Search the configured opportunity target groups and manage opportunity sources and synchronization.
+- Review profile-based opportunity matches and eligibility estimates.
+- Confirm listing availability and eligibility manually before preparing an application.
+- Maintain a master profile with personal details, education, skills, experience, achievements, certifications, preferences, and coding profiles.
+- Add project descriptions, technologies, contributions, outcomes, and repository or demo links.
+- Import text-based resume PDFs into profile fields and project PDFs into project forms. PDF text extraction runs locally in the browser; scanned/image-only PDFs are not supported.
+- Generate and edit tailored resumes, academic CVs, cover letters, statements of purpose, portfolios, founder profiles, and personal statements.
+- Prepare application drafts, review them in an approval queue, and track application statuses and deadlines.
+- Store and manage application documents in private user storage.
+- View notifications, a deadline calendar, profile completeness, and application/match analytics.
+
+## Important limitations
+
+- Search results and eligibility scores are informational. Verify current openings and eligibility on official sources.
+- Applications and generated documents are drafts for user review. OpportunityOS does not submit applications automatically.
+- AI features use the provider configured by the service operator. Relevant profile information may be sent to that provider when generating documents or evaluating eligibility.
+- Personal dashboard records require authentication and must not be treated as public content.
+
+## Links
+
+- [OpportunityOS](https://opportunityos-pi.vercel.app/)
+- [Source repository](https://github.com/Akhil02-hub/OpportunityOS)
+- [Security reporting](https://opportunityos-pi.vercel.app/.well-known/security.txt)
+- [Developer: Amarachintha Akhil](https://www.linkedin.com/in/amarachinthaakhil/)
