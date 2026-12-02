@@ -1036,4 +1036,23 @@ Rules:
     }
 });
 
-Deno.serve(app.fetch);
+const EDGE_ROUTE_NAMES = new Set([
+    'discover-web',
+    'health-check',
+    'notifications',
+    'opportunity-sync',
+    'application-preparation',
+    'document-generator',
+    'delete-account',
+    'eligibility-engine',
+]);
+
+Deno.serve((request) => {
+    const url = new URL(request.url);
+    const routeName = url.pathname.split('/').filter(Boolean).pop();
+    if (routeName && EDGE_ROUTE_NAMES.has(routeName)) {
+        url.pathname = `/${routeName}`;
+        return app.fetch(new Request(url, request));
+    }
+    return app.fetch(request);
+});
